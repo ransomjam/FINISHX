@@ -33,6 +33,13 @@ abstract interface class GroupRepository {
   });
   Future<GroupDetailsBundle> fetchGroupDetails(String groupId);
   Future<GroupDetailsBundle> joinGroup(String groupId);
+  Future<GroupDetailsBundle> createPublicGroup({
+    required String name,
+    String? description,
+    JourneyCategory? category,
+    required User user,
+    required DateTime now,
+  });
   Future<List<GroupMessage>> sendMessage({
     required String groupId,
     required String content,
@@ -172,6 +179,63 @@ class HybridCloudGroupRepository implements GroupRepository {
     final res = await _api.post('/groups/$groupId/join', authenticated: true);
     final data = res['data'] as Map<String, dynamic>;
     final bundle = _parseGroupBundle(data);
+    await _persistActiveBundle(bundle);
+    return bundle;
+  }
+
+  @override
+  Future<GroupDetailsBundle> createPublicGroup({
+    required String name,
+    String? description,
+    JourneyCategory? category,
+    required User user,
+    required DateTime now,
+  }) async {
+    final cleanName = name.trim();
+    if (_api.hasSessionTokens) {
+      final res = await _api.post(
+        '/groups',
+        body: {
+          'name': cleanName,
+          if (description != null && description.trim().isNotEmpty)
+            'description': description.trim(),
+          if (category != null) 'category': _toApiCategory(category),
+        },
+        authenticated: true,
+      );
+      final data = res['data'] as Map<String, dynamic>;
+      final bundle = _parseGroupBundle(data);
+      await _persistActiveBundle(bundle);
+      return bundle;
+    }
+
+    // Offline fallback
+    final resolvedCategory = category ?? JourneyCategory.other;
+    final localGroup = AccountabilityGroup(
+      id: IdGenerator.next('grp'),
+      name: cleanName,
+      description: description?.trim(),
+      category: resolvedCategory,
+      memberCount: 1,
+      league: LeagueTier.foundation,
+      sampleHealthScore: 100,
+      members: [
+        GroupMember(
+          id: user.id,
+          displayName: user.name,
+          initials: user.initials,
+          joinedAt: now,
+          isCurrentUser: true,
+        ),
+      ],
+      isMember: true,
+      isDemoGroup: false,
+    );
+    final bundle = GroupDetailsBundle(
+      group: localGroup,
+      feed: const [],
+      messages: const [],
+    );
     await _persistActiveBundle(bundle);
     return bundle;
   }

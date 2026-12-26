@@ -27,8 +27,8 @@ class JourneyWizardDraft {
   });
 
   /// Fast 2-step flow:
-  /// 0 = What are you finishing? (Free-text custom name OR optional FinishX course)
-  /// 1 = Schedule & Commit (Days + times; category, timeline & group auto-assigned)
+  /// 0 = What do you want to finish? (Free-text custom name OR optional FinishX course)
+  /// 1 = Schedule & Commit (Starts TODAY by default unless user picks Start Later)
   static const int totalSteps = 2;
 
   final int stepIndex;
@@ -45,17 +45,54 @@ class JourneyWizardDraft {
   final Set<int> selectedWeekdays;
   final Map<int, CommitmentDay> daySchedules;
 
+  /// Computes a smart upcoming slot on TODAY so a user can always start today
+  /// rather than being pushed into next week.
+  static CommitmentDay smartTodaySlot(DateTime now) {
+    final todayWeekday = now.weekday;
+    if (now.hour < 22) {
+      final startHour = now.hour + 1;
+      final endHour = (startHour + 1).clamp(startHour, 23);
+      return CommitmentDay(
+        weekday: todayWeekday,
+        startHour: startHour,
+        startMinute: 0,
+        endHour: endHour,
+        endMinute: 0,
+      );
+    }
+    if (now.hour == 22) {
+      return CommitmentDay(
+        weekday: todayWeekday,
+        startHour: 22,
+        startMinute: 45,
+        endHour: 23,
+        endMinute: 45,
+      );
+    }
+    final startMin = (now.minute + 5).clamp(0, 50);
+    return CommitmentDay(
+      weekday: todayWeekday,
+      startHour: 23,
+      startMinute: startMin,
+      endHour: 23,
+      endMinute: 59,
+    );
+  }
+
   factory JourneyWizardDraft.initial(DateTime now, {bool isQueueMode = false}) {
     final today = DateTimeUtils.dateOnly(now);
     final defaultStart = isQueueMode
         ? today.add(const Duration(days: 7))
         : today;
     final defaultTarget = defaultStart.add(const Duration(days: 60));
-    const defaultWeekdays = {
-      DateTime.monday,
-      DateTime.wednesday,
-      DateTime.friday,
-    };
+
+    // Always include TODAY (plus +2 and +4 days) so users start today, never next week
+    final w1 = now.weekday;
+    final w2 = ((w1 - 1 + 2) % 7) + 1;
+    final w3 = ((w1 - 1 + 4) % 7) + 1;
+    final defaultWeekdays = {w1, w2, w3};
+
+    final todaySlot = smartTodaySlot(now);
 
     return JourneyWizardDraft(
       stepIndex: 0,
@@ -71,13 +108,15 @@ class JourneyWizardDraft {
       selectedWeekdays: defaultWeekdays,
       daySchedules: {
         for (final w in defaultWeekdays)
-          w: CommitmentDay(
-            weekday: w,
-            startHour: 19,
-            startMinute: 0,
-            endHour: 20,
-            endMinute: 0,
-          ),
+          w: w == w1 && !isQueueMode
+              ? todaySlot
+              : CommitmentDay(
+                  weekday: w,
+                  startHour: todaySlot.startHour.clamp(8, 21),
+                  startMinute: 0,
+                  endHour: (todaySlot.startHour.clamp(8, 21) + 1).clamp(9, 22),
+                  endMinute: 0,
+                ),
       },
     );
   }
@@ -236,6 +275,74 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
     );
   }
 
+  /// Defaults to Start Today; user can optionally opt into a later start date.
+  void setStartsToday(bool startsToday) {
+    final now = _clock();
+    final today = DateTimeUtils.dateOnly(now);
+    final durationDays = state.targetCompletionDate
+        .difference(state.startDate)
+        .inDays
+        .clamp(14, 365);
+
+    if (startsToday) {
+      final nextDays = Set<int>.from(state.selectedWeekdays)..add(now.weekday);
+      final nextMap = Map<int, CommitmentDay>.from(state.daySchedules);
+      nextMap[now.weekday] = JourneyWizardDraft.smartTodaySlot(now);
+      state = state.copyWith(
+        startsToday: true,
+        startDate: today,
+        targetCompletionDate: today.add(Duration(days: durationDays)),
+        selectedWeekdays: nextDays,
+        daySchedules: nextMap,
+      );
+    } else {
+      final futureStart = state.startDate.isAfter(today)
+          ? state.startDate
+          : today.add(const Duration(days: 1));
+      state = state.copyWith(
+        startsToday: false,
+        startDate: futureStart,
+        targetCompletionDate: futureStart.add(Duration(days: durationDays)),
+      );
+    }
+  }
+
+  void setStartDate(DateTime date) {
+    final now = _clock();
+    final clean = DateTimeUtils.dateOnly(date);
+    final today = DateTimeUtils.dateOnly(now);
+    final durationDays = state.targetCompletionDate
+        .difference(state.startDate)
+        .inDays
+        .clamp(14, 365);
+    final isToday = !clean.isAfter(today);
+
+    final nextDays = Set<int>.from(state.selectedWeekdays)..add(clean.weekday);
+    final nextMap = Map<int, CommitmentDay>.from(state.daySchedules);
+    nextMap.putIfAbsent(
+      clean.weekday,
+      () => isToday
+          ? JourneyWizardDraft.smartTodaySlot(now)
+          : CommitmentDay(
+              weekday: clean.weekday,
+              startHour: 19,
+              startMinute: 0,
+              endHour: 20,
+              endMinute: 0,
+            ),
+    );
+
+    state = state.copyWith(
+      startsToday: isToday,
+      startDate: isToday ? today : clean,
+      targetCompletionDate: (isToday ? today : clean).add(
+        Duration(days: durationDays),
+      ),
+      selectedWeekdays: nextDays,
+      daySchedules: nextMap,
+    );
+  }
+
   void setCategory(JourneyCategory category) {
     state = state.copyWith(category: category);
   }
@@ -253,6 +360,7 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
   }
 
   void toggleWeekday(int weekday) {
+    final now = _clock();
     final nextSet = Set<int>.from(state.selectedWeekdays);
     final nextMap = Map<int, CommitmentDay>.from(state.daySchedules);
     if (nextSet.contains(weekday)) {
@@ -263,13 +371,15 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
       nextSet.add(weekday);
       nextMap.putIfAbsent(
         weekday,
-        () => CommitmentDay(
-          weekday: weekday,
-          startHour: 19,
-          startMinute: 0,
-          endHour: 20,
-          endMinute: 0,
-        ),
+        () => weekday == now.weekday && state.startsToday
+            ? JourneyWizardDraft.smartTodaySlot(now)
+            : CommitmentDay(
+                weekday: weekday,
+                startHour: 19,
+                startMinute: 0,
+                endHour: 20,
+                endMinute: 0,
+              ),
       );
     }
     state = state.copyWith(selectedWeekdays: nextSet, daySchedules: nextMap);
@@ -297,7 +407,6 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
     var updatedEndHour = endHour ?? current.endHour;
     var updatedEndMinute = endMinute ?? current.endMinute;
 
-    // Auto-shift end time +1 hour if user picks a start time >= end time
     if (startHour != null && endHour == null) {
       final startTotal = updatedStartHour * 60 + updatedStartMinute;
       final endTotal = updatedEndHour * 60 + updatedEndMinute;
@@ -314,25 +423,6 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
       endHour: updatedEndHour,
       endMinute: updatedEndMinute,
     );
-    state = state.copyWith(daySchedules: nextMap);
-  }
-
-  void applyTimeToAllDays({
-    required int startHour,
-    required int startMinute,
-    required int endHour,
-    required int endMinute,
-  }) {
-    final nextMap = <int, CommitmentDay>{};
-    for (final w in state.selectedWeekdays) {
-      nextMap[w] = CommitmentDay(
-        weekday: w,
-        startHour: startHour,
-        startMinute: startMinute,
-        endHour: endHour,
-        endMinute: endMinute,
-      );
-    }
     state = state.copyWith(daySchedules: nextMap);
   }
 

@@ -1,5 +1,6 @@
 import { prisma } from '../database/prisma';
 import { logger } from '../common/logger';
+import { fcmService } from '../integrations/firebase/fcm.service';
 
 export async function runMissedSessionsDetector(): Promise<number> {
   const cutoff = new Date(Date.now() - 3 * 60 * 60 * 1000);
@@ -19,20 +20,25 @@ export async function runMissedSessionsDetector(): Promise<number> {
 
   for (const session of missedSessions) {
     try {
-      await prisma.$transaction([
-        prisma.session.update({
-          where: { id: session.id },
-          data: { status: 'MISSED' },
-        }),
-        prisma.notification.create({
+      await prisma.session.update({
+        where: { id: session.id },
+        data: { status: 'MISSED' },
+      });
+
+      await fcmService.sendToUser(
+        session.userId,
+        'Keep your momentum',
+        `One missed session doesn't define "${session.journey.name}". Jump into your next session today.`,
+        {
+          actionRoute: '/home',
+          dedupeWindowHours: 6,
           data: {
-            userId: session.userId,
-            title: 'Missed Focus Session',
-            body: `One missed session doesn't define "${session.journey.name}". The next commitment is what matters.`,
-            actionRoute: '/home',
+            sessionId: session.id,
+            journeyId: session.journeyId,
+            type: 'missed_session_recovery',
           },
-        }),
-      ]);
+        }
+      );
       count++;
     } catch (err) {
       logger.error(`Failed to mark session ${session.id} as missed:`, err);

@@ -4,6 +4,18 @@ import { groupsService } from './groups.service';
 import { sendSuccess } from '../../common/utils/response';
 
 export class GroupsController {
+  async createGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const group = await groupsService.createPublicGroup(
+        req.user!.userId,
+        req.body
+      );
+      sendSuccess(res, group, undefined, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getMyGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const group = await groupsService.getMyGroup(req.user!.userId);

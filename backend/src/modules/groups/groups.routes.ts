@@ -5,6 +5,7 @@ import { validateBody } from '../../middleware/validate';
 import {
   addReactionSchema,
   createGroupActivitySchema,
+  createGroupSchema,
   sendGroupMessageSchema,
 } from './groups.schema';
 
@@ -12,6 +13,7 @@ export const groupsRouter = Router();
 
 groupsRouter.use(authenticate);
 
+groupsRouter.post('/', validateBody(createGroupSchema), groupsController.createGroup);
 groupsRouter.get('/my', groupsController.getMyGroup);
 groupsRouter.get('/discover', groupsController.discover);
 groupsRouter.get('/:id', groupsController.getDetails);

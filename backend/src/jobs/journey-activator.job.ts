@@ -2,6 +2,7 @@ import { prisma } from '../database/prisma';
 import { logger } from '../common/logger';
 import { commitmentsService } from '../modules/commitments/commitments.service';
 import { groupsService } from '../modules/groups/groups.service';
+import { fcmService } from '../integrations/firebase/fcm.service';
 
 export async function runJourneyActivator(): Promise<number> {
   const now = new Date();
@@ -36,9 +37,21 @@ export async function runJourneyActivator(): Promise<number> {
       await groupsService.autoAssignGroup(
         journey.userId,
         journey.id,
-        journey.category
+        journey.category,
+        journey.name
       );
       await commitmentsService.generateSessionsForJourney(journey.id);
+
+      await fcmService.sendToUser(
+        journey.userId,
+        'Your journey begins today!',
+        `"${journey.name}" is now active. Tap to start your first focus session.`,
+        {
+          actionRoute: '/home',
+          dedupeWindowHours: 12,
+          data: { journeyId: journey.id, type: 'journey_activated' },
+        }
+      );
 
       activatedCount++;
       logger.info(`Activated scheduled journey: ${journey.id} ("${journey.name}")`);

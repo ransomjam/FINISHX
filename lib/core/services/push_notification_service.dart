@@ -4,8 +4,10 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../core/utils/id_generator.dart';
 import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/datasources/remote_sync_datasource.dart';
+import '../../domain/models/app_notification.dart';
 
 /// Top-level background FCM handler required by firebase_messaging.
 @pragma('vm:entry-point')
@@ -33,6 +35,7 @@ class PushNotificationService {
 
   static bool _firebaseInitialized = false;
   StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<RemoteMessage>? _foregroundMessageSub;
 
   /// Initializes Firebase on supported mobile platforms (Android / iOS).
   static Future<bool> initializeFirebase() async {
@@ -98,6 +101,33 @@ class PushNotificationService {
         await _remoteSync.registerDeviceToken(newToken);
       });
 
+      _foregroundMessageSub ??= FirebaseMessaging.onMessage.listen((
+        RemoteMessage msg,
+      ) async {
+        final title = msg.notification?.title ?? 'FinishX';
+        final body = msg.notification?.body ?? '';
+        if (body.isEmpty) return;
+        final route = msg.data['route'] as String?;
+        final existing = _storage
+            .readList(LocalStorageDataSource.keyNotifications)
+            .map(AppNotification.fromJson)
+            .toList();
+        final updated = [
+          AppNotification(
+            id: IdGenerator.next('ntf'),
+            title: title,
+            body: body,
+            createdAt: DateTime.now(),
+            actionRoute: route,
+          ),
+          ...existing,
+        ].take(40).toList();
+        await _storage.writeList(
+          LocalStorageDataSource.keyNotifications,
+          updated.map((n) => n.toJson()).toList(),
+        );
+      });
+
       return token;
     } catch (_) {
       return null;
@@ -107,5 +137,7 @@ class PushNotificationService {
   void dispose() {
     _tokenRefreshSub?.cancel();
     _tokenRefreshSub = null;
+    _foregroundMessageSub?.cancel();
+    _foregroundMessageSub = null;
   }
 }

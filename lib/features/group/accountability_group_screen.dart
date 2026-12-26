@@ -102,6 +102,170 @@ class _AccountabilityGroupScreenState
     }
   }
 
+  Future<void> _openCreatePublicGroupSheet() async {
+    final user = ref.read(authControllerProvider).user;
+    if (user == null) return;
+
+    final nameCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    JourneyCategory? selectedCategory;
+    bool isCreating = false;
+
+    final created = await showModalBottomSheet<AccountabilityGroup>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0A201C),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 20,
+                right: 20,
+                top: 16,
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: FinishXColors.cardBorder,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Create Public Group',
+                    style: TextStyle(
+                      fontFamily: FinishXTypography.headingFont,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameCtrl,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.words,
+                    style: const TextStyle(color: Colors.white, fontSize: 14.5),
+                    decoration: InputDecoration(
+                      labelText: 'Group name',
+                      hintText: 'e.g. 5AM Study Club, Python Builders...',
+                      filled: true,
+                      fillColor: FinishXColors.cardSurface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: descCtrl,
+                    maxLines: 2,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                    decoration: InputDecoration(
+                      labelText: 'Short description (optional)',
+                      hintText: 'What is this group finishing together?',
+                      filled: true,
+                      fillColor: FinishXColors.cardSurface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    height: 36,
+                    child: ListView(
+                      scrollDirection: Axis.horizontal,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: ChoiceChip(
+                            label: const Text('Auto Category'),
+                            selected: selectedCategory == null,
+                            onSelected: (_) =>
+                                setSheetState(() => selectedCategory = null),
+                          ),
+                        ),
+                        ...JourneyCategory.values.map(
+                          (cat) => Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: ChoiceChip(
+                              label: Text(cat.label),
+                              selected: selectedCategory == cat,
+                              onSelected: (_) =>
+                                  setSheetState(() => selectedCategory = cat),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FinishXPrimaryButton(
+                    label: 'Create Public Group',
+                    useMintFill: true,
+                    isLoading: isCreating,
+                    onPressed: () async {
+                      final name = nameCtrl.text.trim();
+                      if (name.length < 2 || isCreating) return;
+                      setSheetState(() => isCreating = true);
+                      try {
+                        final group = await ref
+                            .read(groupControllerProvider.notifier)
+                            .createPublicGroup(
+                              name: name,
+                              description: descCtrl.text.trim().isEmpty
+                                  ? null
+                                  : descCtrl.text.trim(),
+                              category: selectedCategory,
+                              user: user,
+                              now: ref.read(clockProvider)(),
+                            );
+                        if (ctx.mounted) {
+                          Navigator.of(ctx).pop(group);
+                        }
+                      } catch (e) {
+                        setSheetState(() => isCreating = false);
+                        if (ctx.mounted) {
+                          ScaffoldMessenger.of(ctx).showSnackBar(
+                            SnackBar(content: Text(e.toString())),
+                          );
+                        }
+                      }
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (created != null && mounted) {
+      setState(() {
+        _spaceIndex = 0;
+        _myGroupTabIndex = 0;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${created.name} is now live & public')),
+      );
+    }
+  }
+
   Future<void> _openGroupPreviewSheet(AccountabilityGroup summary) async {
     showModalBottomSheet<void>(
       context: context,
@@ -244,6 +408,22 @@ class _AccountabilityGroupScreenState
           ],
         ),
         actions: [
+          TextButton.icon(
+            onPressed: _openCreatePublicGroupSheet,
+            icon: const Icon(
+              Icons.add_circle_outline_rounded,
+              size: 18,
+              color: FinishXColors.kineticMint,
+            ),
+            label: const Text(
+              'Create',
+              style: TextStyle(
+                color: FinishXColors.kineticMint,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh_rounded, color: Colors.white),

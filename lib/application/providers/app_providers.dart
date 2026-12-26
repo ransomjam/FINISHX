@@ -402,6 +402,33 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     return bundle.group;
   }
 
+  Future<AccountabilityGroup> createPublicGroup({
+    required String name,
+    String? description,
+    JourneyCategory? category,
+    required User user,
+    required DateTime now,
+  }) async {
+    final bundle = await _repo.createPublicGroup(
+      name: name,
+      description: description,
+      category: category,
+      user: user,
+      now: now,
+    );
+    final updatedDiscovered = [
+      bundle.group,
+      ...state.discoveredGroups.where((g) => g.id != bundle.group.id),
+    ];
+    state = state.copyWith(
+      group: bundle.group,
+      feed: bundle.feed,
+      messages: bundle.messages,
+      discoveredGroups: updatedDiscovered,
+    );
+    return bundle.group;
+  }
+
   Future<void> sendMessage({
     required String groupId,
     required String content,
@@ -683,6 +710,9 @@ class JourneyWorkspaceController
       groupId: '',
       now: now,
     );
+
+    // Ensure FCM device token is synced so backend pushes arrive immediately
+    _ref.read(pushNotificationServiceProvider).initAndSyncToken();
 
     // Sync journey to Render backend first so PostgreSQL auto-assigns a real active group
     await _ref

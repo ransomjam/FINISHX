@@ -2,6 +2,7 @@ import { prisma } from '../../database/prisma';
 import { NotFoundError } from '../../common/errors/app-error';
 import { RegisterDeviceInput } from './notifications.schema';
 import { logger } from '../../common/logger';
+import { fcmService } from '../../integrations/firebase/fcm.service';
 
 export class NotificationsService {
   async listNotifications(userId: string) {
@@ -42,6 +43,31 @@ export class NotificationsService {
     });
 
     logger.info(`Registered device token for user ${userId} (${input.platform})`);
+
+    // Smart immediate push for new users before they even start a journey
+    const hasJourney = await prisma.journey.findFirst({
+      where: {
+        userId,
+        status: { in: ['ACTIVE', 'PAUSED', 'SCHEDULED'] },
+      },
+      select: { id: true },
+    });
+
+    if (!hasJourney) {
+      fcmService
+        .sendToUser(
+          userId,
+          'Welcome to FinishX',
+          'Start your first journey today — pick any goal or a FinishX course and lock in Session #1.',
+          {
+            actionRoute: '/wizard',
+            dedupeWindowHours: 24,
+            data: { type: 'welcome_pre_journey' },
+          }
+        )
+        .catch(() => {});
+    }
+
     return device;
   }
 }

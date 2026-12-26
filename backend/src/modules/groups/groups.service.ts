@@ -3,6 +3,60 @@ import { prisma } from '../../database/prisma';
 import { logger } from '../../common/logger';
 import { ForbiddenError, NotFoundError } from '../../common/errors/app-error';
 import { fcmService } from '../../integrations/firebase/fcm.service';
+import { CreateGroupInput } from './groups.schema';
+
+function inferCategoryFromText(text: string): JourneyCategory {
+  const lower = text.toLowerCase();
+  if (/(data|analytics|machine learning|ml\b|ai\b|sql|power bi|tableau|excel|statistics)/.test(lower)) {
+    return 'DATA_SCIENCE';
+  }
+  if (/(code|coding|python|javascript|typescript|flutter|react|aws|cloud|dev|software|web|app|java|rust|golang|backend|frontend|programming)/.test(lower)) {
+    return 'SOFTWARE_ENGINEERING';
+  }
+  if (/(cyber|security|network|ethical hack|pentest|soc\b|infosec|comptia)/.test(lower)) {
+    return 'CYBERSECURITY';
+  }
+  if (/(product|pm\b|agile|scrum|ux\b|ui\b|design|figma)/.test(lower)) {
+    return 'PRODUCT_MANAGEMENT';
+  }
+  if (/(marketing|seo|social media|brand|content|copywriting|ads|sales)/.test(lower)) {
+    return 'MARKETING';
+  }
+  if (/(business|startup|founder|entrepreneur|agency|freelance|saas|finance|invest)/.test(lower)) {
+    return 'ENTREPRENEURSHIP';
+  }
+  if (/(french|spanish|german|japanese|korean|arabic|english|chinese|mandarin|language|ielts|toefl)/.test(lower)) {
+    return 'LANGUAGES';
+  }
+  if (/(gym|fitness|workout|run|running|walk|yoga|weight|exercise|health|swim|cycling|sleep)/.test(lower)) {
+    return 'FITNESS';
+  }
+  if (/(book|read|write|study|exam|meditation|habit|morning|journal|focus|meeting|alarm|routine)/.test(lower)) {
+    return 'PERSONAL_DEVELOPMENT';
+  }
+  return 'OTHER';
+}
+
+function extractKeywords(text: string): string[] {
+  const stopWords = new Set([
+    'a', 'an', 'the', 'to', 'of', 'in', 'on', 'for', 'my', 'and', 'or',
+    'with', 'group', 'club', 'circle', 'learn', 'start', 'become', 'build',
+    'daily', 'weekly', 'journey', 'course',
+  ]);
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !stopWords.has(w));
+}
+
+function buildActivityGroupName(activityName: string): string {
+  const cleaned = activityName.trim().replace(/\s+/g, ' ');
+  if (!cleaned) return 'FinishX Focus Group';
+  const words = cleaned.split(' ').slice(0, 4).join(' ');
+  const titled = words.charAt(0).toUpperCase() + words.slice(1);
+  return /group|club|circle/i.test(titled) ? titled : `${titled} Group`;
+}
 
 export class GroupsService {
   private formatCategoryName(category: JourneyCategory): string {
@@ -30,16 +84,95 @@ export class GroupsService {
     }
   }
 
+  /**
+   * Lets any user create a public active group that immediately appears in
+   * Explore Groups AND joins the auto-assignment pool for future members.
+   */
+  async createPublicGroup(userId: string, input: CreateGroupInput) {
+    const cleanName = input.name.trim();
+    const resolvedCategory =
+      input.category ??
+      inferCategoryFromText(`${cleanName} ${input.description ?? ''}`);
+
+    const created = await prisma.accountabilityGroup.create({
+      data: {
+        name: cleanName,
+        description:
+          input.description?.trim() ||
+          `Public ${this.formatCategoryName(resolvedCategory).toLowerCase()} accountability group.`,
+        category: resolvedCategory,
+        league: 'FOUNDATION',
+        healthScore: 100,
+        maxMembers: 30,
+        isPublic: true,
+      },
+    });
+
+    await prisma.groupMember.create({
+      data: {
+        groupId: created.id,
+        userId,
+        role: 'LEADER',
+      },
+    });
+
+    // Link user's active journey to their newly created group
+    await prisma.journey.updateMany({
+      where: {
+        userId,
+        status: { in: ['ACTIVE', 'PAUSED', 'SCHEDULED'] },
+      },
+      data: { groupId: created.id },
+    });
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, firstName: true },
+    });
+
+    await prisma.feedActivity.create({
+      data: {
+        groupId: created.id,
+        userId,
+        type: 'PROGRESS_SHARED',
+        message: `${user?.firstName || user?.name || 'Member'} created ${created.name}.`,
+        detailText: created.description ?? undefined,
+      },
+    });
+
+    logger.info(
+      `User ${userId} created public group "${created.name}" (${created.id}, ${resolvedCategory})`
+    );
+    return this.getGroupDetails(created.id, userId);
+  }
+
+  /**
+   * Automatically assigns a user to the best matching open PUBLIC group
+   * (including user-created public groups!) by activity keywords first, then
+   * category. If no matching group exists for a new activity, creates a new
+   * public group automatically so future users doing that activity join it.
+   */
   async autoAssignGroup(
     userId: string,
     journeyId: string,
-    category: JourneyCategory
+    category: JourneyCategory,
+    journeyName?: string
   ) {
-    // Prefer an existing active group the user is already in for this category
+    const resolvedJourneyName =
+      journeyName ??
+      (
+        await prisma.journey.findUnique({
+          where: { id: journeyId },
+          select: { name: true },
+        })
+      )?.name ??
+      '';
+
+    // 1. Check if user is already a member of a matching group in this category
     const existingMembership = await prisma.groupMember.findFirst({
       where: {
         userId,
-        group: { category },
+        group: { category, isPublic: true },
       },
       include: { group: true },
     });
@@ -52,31 +185,63 @@ export class GroupsService {
       return this.getGroupDetails(existingMembership.groupId, userId);
     }
 
-    // Find an open active group in this category with the most active members (under maxMembers)
-    const candidateGroups = await prisma.accountabilityGroup.findMany({
-      where: { category, isPublic: true },
+    // 2. Search ALL open public groups (including user-created public groups!)
+    const publicGroups = await prisma.accountabilityGroup.findMany({
+      where: { isPublic: true },
       include: {
-        _count: {
-          select: { members: true },
-        },
+        _count: { select: { members: true } },
       },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { updatedAt: 'desc' },
+      take: 100,
     });
 
-    let group = candidateGroups
-      .filter((g) => g._count.members < g.maxMembers)
-      .sort((a, b) => b._count.members - a._count.members)[0];
+    const openGroups = publicGroups.filter(
+      (g) => g._count.members < g.maxMembers
+    );
 
+    const keywords = extractKeywords(resolvedJourneyName);
+
+    // 2a. First check keyword match across ANY public group (e.g. user-created "Python Club" or "5AM Alarm")
+    let group = openGroups
+      .map((g) => {
+        const haystack = `${g.name} ${g.description ?? ''}`.toLowerCase();
+        const hits = keywords.filter((kw) => haystack.includes(kw)).length;
+        return { g, hits };
+      })
+      .filter((entry) => entry.hits > 0)
+      .sort(
+        (a, b) =>
+          b.hits - a.hits || b.g._count.members - a.g._count.members
+      )[0]?.g;
+
+    // 2b. Otherwise match by category (still includes user-created public groups in that category!)
+    if (!group && category !== 'OTHER') {
+      group = openGroups
+        .filter((g) => g.category === category)
+        .sort((a, b) => b._count.members - a._count.members)[0];
+    }
+
+    // 3. No open group exists for this activity yet -> system creates a real public group automatically!
     if (!group) {
-      const groupCount = await prisma.accountabilityGroup.count({
-        where: { category },
-      });
+      let newGroupName: string;
+      let description: string;
 
-      const prettyName = this.formatCategoryName(category);
-      const created = await prisma.accountabilityGroup.create({
+      if (category === 'OTHER' && resolvedJourneyName.trim().length >= 2) {
+        newGroupName = buildActivityGroupName(resolvedJourneyName);
+        description = `Public FinishX group for people working on "${resolvedJourneyName.trim()}".`;
+      } else {
+        const groupCount = await prisma.accountabilityGroup.count({
+          where: { category },
+        });
+        const prettyName = this.formatCategoryName(category);
+        newGroupName = `${prettyName} Group #${groupCount + 1}`;
+        description = `Active ${prettyName.toLowerCase()} accountability circle on FinishX.`;
+      }
+
+      group = await prisma.accountabilityGroup.create({
         data: {
-          name: `${prettyName} Group #${groupCount + 1}`,
-          description: `Active ${prettyName.toLowerCase()} accountability circle on FinishX.`,
+          name: newGroupName,
+          description,
           category,
           league: 'FOUNDATION',
           healthScore: 100,
@@ -87,8 +252,9 @@ export class GroupsService {
           _count: { select: { members: true } },
         },
       });
-      group = created;
-      logger.info(`Created new real accountability group: ${group.name} (${group.id})`);
+      logger.info(
+        `Auto-created new public accountability group: ${group.name} (${group.id})`
+      );
     }
 
     await prisma.groupMember.upsert({
@@ -111,33 +277,39 @@ export class GroupsService {
       data: { groupId: group.id },
     });
 
-    const [user, journey] = await Promise.all([
-      prisma.user.findUnique({
-        where: { id: userId },
-        select: { name: true, firstName: true },
-      }),
-      prisma.journey.findUnique({
-        where: { id: journeyId },
-        select: { name: true },
-      }),
-    ]);
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { name: true, firstName: true },
+    });
+
+    const displayName = user?.firstName || user?.name || 'Member';
 
     await prisma.feedActivity.create({
       data: {
         groupId: group.id,
         userId,
         type: 'PROGRESS_SHARED',
-        message: `${user?.firstName || user?.name || 'Member'} joined ${group.name}.`,
-        detailText: journey?.name ? `Starting "${journey.name}"` : undefined,
+        message: `${displayName} joined ${group.name}.`,
+        detailText: resolvedJourneyName
+          ? `Starting "${resolvedJourneyName}"`
+          : undefined,
       },
     });
 
-    logger.info(`Assigned user ${userId} to real group ${group.id}`);
+    // Notify existing group members that a real teammate just joined!
+    this.notifyGroupMembers(
+      group.id,
+      userId,
+      `New member in ${group.name}`,
+      `${displayName} just joined your group${resolvedJourneyName ? ` working on "${resolvedJourneyName}"` : ''}. Say hello!`,
+      { groupId: group.id, type: 'group_member_joined' }
+    ).catch(() => {});
+
+    logger.info(`Assigned user ${userId} to real public group ${group.id}`);
     return this.getGroupDetails(group.id, userId);
   }
 
   async getMyGroup(userId: string) {
-    // Check user's active/paused journey's assigned group first
     const activeJourney = await prisma.journey.findFirst({
       where: {
         userId,
@@ -152,7 +324,6 @@ export class GroupsService {
       return this.getGroupDetails(activeJourney.groupId, userId);
     }
 
-    // Fallback to most recent group membership
     const membership = await prisma.groupMember.findFirst({
       where: { userId },
       orderBy: { joinedAt: 'desc' },
@@ -368,18 +539,26 @@ export class GroupsService {
         where: { id: userId },
         select: { name: true, firstName: true },
       });
+      const displayName = user?.firstName || user?.name || 'Member';
 
       await prisma.feedActivity.create({
         data: {
           groupId,
           userId,
           type: 'PROGRESS_SHARED',
-          message: `${user?.firstName || user?.name || 'Member'} joined ${group.name}.`,
+          message: `${displayName} joined ${group.name}.`,
         },
       });
+
+      this.notifyGroupMembers(
+        groupId,
+        userId,
+        `New member in ${group.name}`,
+        `${displayName} just joined your group. Say hello in chat!`,
+        { groupId, type: 'group_member_joined' }
+      ).catch(() => {});
     }
 
-    // Point user's active/paused journey to this joined group so it becomes their active space
     await prisma.journey.updateMany({
       where: {
         userId,
@@ -424,11 +603,7 @@ export class GroupsService {
       where: { id: groupId },
       include: {
         members: {
-          include: {
-            user: {
-              include: { devices: true },
-            },
-          },
+          select: { userId: true },
         },
       },
     });
@@ -460,22 +635,14 @@ export class GroupsService {
       data: { updatedAt: new Date() },
     });
 
-    // Notify other group members via FCM (non-blocking)
-    const otherTokens = group.members
-      .filter((m) => m.userId !== userId)
-      .flatMap((m) => m.user.devices.map((d) => d.deviceToken));
-
-    if (otherTokens.length > 0) {
-      const senderName = created.user.firstName || created.user.name;
-      fcmService
-        .sendPushNotification(
-          otherTokens,
-          `${group.name}`,
-          `${senderName}: ${created.content.slice(0, 120)}`,
-          { groupId, type: 'group_message' }
-        )
-        .catch(() => {});
-    }
+    const senderName = created.user.firstName || created.user.name;
+    this.notifyGroupMembers(
+      groupId,
+      userId,
+      group.name,
+      `${senderName}: ${created.content.slice(0, 120)}`,
+      { groupId, type: 'group_message' }
+    ).catch(() => {});
 
     return this.serializeMessage(created, userId);
   }
@@ -485,10 +652,14 @@ export class GroupsService {
     userId: string,
     input: { type: FeedActivityType; message: string; detailText?: string }
   ) {
+    const group = await prisma.accountabilityGroup.findUnique({
+      where: { id: groupId },
+      select: { id: true, name: true },
+    });
     const membership = await prisma.groupMember.findUnique({
       where: { groupId_userId: { groupId, userId } },
     });
-    if (!membership) {
+    if (!group || !membership) {
       throw new ForbiddenError('Join this group to post activity');
     }
 
@@ -512,6 +683,15 @@ export class GroupsService {
       where: { id: groupId },
       data: { updatedAt: new Date() },
     });
+
+    // Notify teammates when a member completes a session or shares progress!
+    this.notifyGroupMembers(
+      groupId,
+      userId,
+      group.name,
+      input.message,
+      { groupId, type: 'group_activity' }
+    ).catch(() => {});
 
     return this.serializeFeedActivity(created, userId);
   }
@@ -555,6 +735,31 @@ export class GroupsService {
     });
 
     return { action: 'created', reaction: created };
+  }
+
+  private async notifyGroupMembers(
+    groupId: string,
+    excludeUserId: string,
+    title: string,
+    body: string,
+    data: Record<string, string>
+  ) {
+    const members = await prisma.groupMember.findMany({
+      where: { groupId, userId: { not: excludeUserId } },
+      include: {
+        user: { include: { devices: { select: { deviceToken: true } } } },
+      },
+    });
+
+    const tokens = members.flatMap((m) =>
+      m.user.devices.map((d) => d.deviceToken)
+    );
+    if (tokens.length > 0) {
+      await fcmService.sendPushNotification(tokens, title, body, {
+        ...data,
+        route: '/group',
+      });
+    }
   }
 
   private serializeMessage(

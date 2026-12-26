@@ -8,6 +8,7 @@ import {
 import { logger } from '../../common/logger';
 import { commitmentsService } from '../commitments/commitments.service';
 import { groupsService } from '../groups/groups.service';
+import { fcmService } from '../../integrations/firebase/fcm.service';
 import {
   CreateJourneyInput,
   SignCommitmentInput,
@@ -158,10 +159,32 @@ export class JourneysService {
     });
 
     if (initialStatus === 'ACTIVE' || initialStatus === 'SCHEDULED') {
-      await groupsService.autoAssignGroup(userId, journey.id, journey.category);
+      await groupsService.autoAssignGroup(
+        userId,
+        journey.id,
+        journey.category,
+        journey.name
+      );
       if (input.schedule) {
         await commitmentsService.generateSessionsForJourney(journey.id);
       }
+
+      // Send immediate push confirmation encouraging Day-1 kickoff today
+      const pushTitle =
+        initialStatus === 'ACTIVE'
+          ? 'Your journey is live!'
+          : 'Journey scheduled';
+      const pushBody =
+        initialStatus === 'ACTIVE'
+          ? `"${journey.name}" starts today. Tap Start Session whenever you're ready.`
+          : `"${journey.name}" is lined up. We'll notify you before Day 1.`;
+
+      fcmService
+        .sendToUser(userId, pushTitle, pushBody, {
+          actionRoute: '/home',
+          data: { journeyId: journey.id, type: 'journey_created' },
+        })
+        .catch(() => {});
     }
 
     logger.info(
@@ -318,7 +341,12 @@ export class JourneysService {
       },
     });
 
-    await groupsService.autoAssignGroup(userId, journey.id, journey.category);
+    await groupsService.autoAssignGroup(
+      userId,
+      journey.id,
+      journey.category,
+      journey.name
+    );
     await commitmentsService.generateSessionsForJourney(journey.id);
 
     return this.getJourneyById(journey.id, userId);

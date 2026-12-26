@@ -287,7 +287,7 @@ class _WizardStepNameAndCourseState
   }
 }
 
-/// Step 2 — Combined Days & Schedule (Category, Timeline & Group auto-assigned)
+/// Step 2 — Combined Days & Schedule (Starts TODAY by default; optional Start Later)
 class WizardStepScheduleAndCommit extends ConsumerWidget {
   const WizardStepScheduleAndCommit({super.key});
 
@@ -306,12 +306,33 @@ class WizardStepScheduleAndCommit extends ConsumerWidget {
     }
   }
 
+  Future<void> _pickLaterDate({
+    required BuildContext context,
+    required DateTime today,
+    required DateTime currentStart,
+    required ValueChanged<DateTime> onPicked,
+  }) async {
+    final firstDate = today.add(const Duration(days: 1));
+    final initial = currentStart.isAfter(today) ? currentStart : firstDate;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: firstDate,
+      lastDate: today.add(const Duration(days: 180)),
+    );
+    if (picked != null) {
+      onPicked(picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final draft = ref.watch(journeyWizardProvider);
     final notifier = ref.read(journeyWizardProvider.notifier);
     final days = draft.orderedCommitmentDays;
     final textTheme = Theme.of(context).textTheme;
+    final now = DateTime.now();
+    final today = DateTimeUtils.dateOnly(now);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -323,7 +344,123 @@ class WizardStepScheduleAndCommit extends ConsumerWidget {
             color: FinishXColors.textPrimary,
           ),
         ),
-        const SizedBox(height: FinishXSpacing.lg),
+        const SizedBox(height: FinishXSpacing.md),
+
+        // Start Today (default) vs Start Later (optional)
+        if (!draft.isQueueMode) ...[
+          Row(
+            children: [
+              Expanded(
+                child: GestureDetector(
+                  onTap: () => notifier.setStartsToday(true),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: draft.startsToday
+                          ? FinishXColors.kineticMint.withValues(alpha: 0.18)
+                          : FinishXColors.cardSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: draft.startsToday
+                            ? FinishXColors.kineticMint
+                            : FinishXColors.cardBorder,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 16,
+                          color: draft.startsToday
+                              ? FinishXColors.kineticMint
+                              : FinishXColors.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Start Today',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: draft.startsToday
+                                ? FinishXColors.kineticMint
+                                : FinishXColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: GestureDetector(
+                  onTap: () async {
+                    notifier.setStartsToday(false);
+                    await _pickLaterDate(
+                      context: context,
+                      today: today,
+                      currentStart: draft.startDate,
+                      onPicked: notifier.setStartDate,
+                    );
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: !draft.startsToday
+                          ? FinishXColors.kineticMint.withValues(alpha: 0.18)
+                          : FinishXColors.cardSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: !draft.startsToday
+                            ? FinishXColors.kineticMint
+                            : FinishXColors.cardBorder,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 15,
+                          color: !draft.startsToday
+                              ? FinishXColors.kineticMint
+                              : FinishXColors.textSecondary,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            !draft.startsToday
+                                ? DateTimeUtils.formatShortDate(draft.startDate)
+                                : 'Start Later',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: !draft.startsToday
+                                  ? FinishXColors.kineticMint
+                                  : FinishXColors.textSecondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: FinishXSpacing.md),
+        ],
 
         // Compact Mon–Sun selector pills
         Row(
@@ -372,6 +509,7 @@ class WizardStepScheduleAndCommit extends ConsumerWidget {
         // Time slots for selected days
         ...days.map((day) {
           final dayNameShort = DateTimeUtils.weekdayShortName(day.weekday);
+          final isTodaySlot = draft.startsToday && day.weekday == now.weekday;
           final timeRangeStr = DateTimeUtils.formatTimeRange(
             day.startHour,
             day.startMinute,
@@ -396,23 +534,27 @@ class WizardStepScheduleAndCommit extends ConsumerWidget {
               child: Row(
                 children: [
                   Container(
-                    width: 46,
+                    width: 54,
                     padding: const EdgeInsets.symmetric(vertical: 6),
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: FinishXColors.kineticMint.withValues(alpha: 0.16),
+                      color: isTodaySlot
+                          ? FinishXColors.kineticMint
+                          : FinishXColors.kineticMint.withValues(alpha: 0.16),
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      dayNameShort,
-                      style: const TextStyle(
-                        color: FinishXColors.kineticMint,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 12.5,
+                      isTodaySlot ? 'Today' : dayNameShort,
+                      style: TextStyle(
+                        color: isTodaySlot
+                            ? FinishXColors.darkBg
+                            : FinishXColors.kineticMint,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
                       ),
                     ),
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: 12),
                   const Icon(
                     Icons.access_time_rounded,
                     size: 16,
