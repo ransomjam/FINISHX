@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/services/push_notification_service.dart';
 import '../../data/datasources/finishx_api_client.dart';
 import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/datasources/remote_sync_datasource.dart';
@@ -48,6 +49,17 @@ final apiClientProvider = Provider<FinishXApiClient>((ref) {
 
 final remoteSyncDataSourceProvider = Provider<RemoteSyncDataSource>((ref) {
   return HttpRemoteSyncDataSource(apiClient: ref.watch(apiClientProvider));
+});
+
+final pushNotificationServiceProvider = Provider<PushNotificationService>((
+  ref,
+) {
+  final service = PushNotificationService(
+    storage: ref.watch(localStorageProvider),
+    remoteSync: ref.watch(remoteSyncDataSourceProvider),
+  );
+  ref.onDispose(service.dispose);
+  return service;
 });
 
 final commitmentCalculatorProvider = Provider<CommitmentCalculator>((ref) {
@@ -124,7 +136,7 @@ class AuthState {
 }
 
 class AuthController extends StateNotifier<AuthState> {
-  AuthController(this._repo, this._rules, this._clock)
+  AuthController(this._repo, this._rules, this._clock, this._pushService)
     : super(
         AuthState(
           user: _repo.getCurrentUser(),
@@ -141,6 +153,7 @@ class AuthController extends StateNotifier<AuthState> {
   final AuthRepository _repo;
   final JourneyRulesService _rules;
   final DateTime Function() _clock;
+  final PushNotificationService _pushService;
 
   Future<User> signIn({
     required AuthProviderType provider,
@@ -165,6 +178,8 @@ class AuthController extends StateNotifier<AuthState> {
         now: _clock(),
       ),
     );
+    // Non-blocking: register Android/iOS FCM token with Render backend
+    _pushService.initAndSyncToken();
     return user;
   }
 
@@ -188,6 +203,7 @@ final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
     ref.watch(authRepositoryProvider),
     ref.watch(journeyRulesServiceProvider),
     ref.watch(clockProvider),
+    ref.watch(pushNotificationServiceProvider),
   ),
 );
 
