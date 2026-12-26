@@ -13,13 +13,12 @@ abstract interface class RemoteSyncDataSource {
 
 /// Production HTTP remote sync datasource for FinishX backend API.
 class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
-  HttpRemoteSyncDataSource({
-    String? baseUrl,
-    this.authToken,
-  }) : baseUrl = baseUrl ?? defaultBaseUrl;
+  HttpRemoteSyncDataSource({String? baseUrl, this.authToken})
+    : baseUrl = baseUrl ?? defaultBaseUrl;
 
   /// Production Render base URL with fallback to local development.
-  static const String defaultBaseUrl = 'https://finishx-api.onrender.com/api/v1';
+  static const String defaultBaseUrl =
+      'https://finishx-api.onrender.com/api/v1';
 
   final String baseUrl;
   final String? authToken;
@@ -41,19 +40,26 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
       request.headers.contentType = ContentType.json;
 
       if (authToken != null && authToken!.isNotEmpty) {
-        request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $authToken');
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer $authToken',
+        );
       }
 
       final payload = {
-        'events': operations.map((op) => {
-          'id': op.id,
-          'eventType': op.operation,
-          'payload': {
-            'entityType': op.entityType,
-            'entityId': op.entityId,
-          },
-          'clientTimestamp': op.queuedAt.toIso8601String(),
-        }).toList(),
+        'events': operations
+            .map(
+              (op) => {
+                'id': op.id,
+                'eventType': op.operation,
+                'payload': {
+                  'entityType': op.entityType,
+                  'entityId': op.entityId,
+                },
+                'clientTimestamp': op.queuedAt.toIso8601String(),
+              },
+            )
+            .toList(),
       };
 
       request.write(jsonEncode(payload));

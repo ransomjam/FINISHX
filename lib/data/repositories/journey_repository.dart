@@ -905,6 +905,26 @@ class JourneyRepository {
     return archive;
   }
 
+  Future<Journey?> updateOpenJourneyResource({
+    required LearningResource resource,
+    required DateTime now,
+  }) async {
+    final current = getOpenJourney();
+    if (current == null) return null;
+    final updated = current.copyWith(resource: resource);
+    await _storage.writeObject(
+      LocalStorageDataSource.keyOpenJourney,
+      updated.toJson(),
+    );
+    await _sync.enqueueMutation(
+      entityType: 'journey',
+      entityId: updated.id,
+      operation: 'update_resource',
+      now: now,
+    );
+    return updated;
+  }
+
   Future<void> addNotification({
     required String title,
     required String body,

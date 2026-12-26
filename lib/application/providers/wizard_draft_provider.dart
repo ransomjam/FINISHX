@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../domain/enums/app_enums.dart';
 import '../../domain/models/commitment_day.dart';
+import '../../domain/models/finishx_course.dart';
 import '../../domain/models/learning_resource.dart';
 import '../../domain/services/commitment_calculator.dart';
 import 'app_providers.dart';
@@ -16,6 +17,7 @@ class JourneyWizardDraft {
     required this.resourceType,
     required this.resourceName,
     required this.resourceUrl,
+    this.selectedCourseId,
     required this.startsToday,
     required this.startDate,
     required this.targetCompletionDate,
@@ -31,6 +33,7 @@ class JourneyWizardDraft {
   final ResourceType resourceType;
   final String resourceName;
   final String resourceUrl;
+  final String? selectedCourseId;
   final bool startsToday;
   final DateTime startDate;
   final DateTime targetCompletionDate;
@@ -92,6 +95,7 @@ class JourneyWizardDraft {
     type: resourceType,
     name: resourceName.trim().isEmpty ? null : resourceName.trim(),
     url: resourceUrl.trim().isEmpty ? null : resourceUrl.trim(),
+    courseId: selectedCourseId,
   );
 
   bool get isValidTimeline => DateTimeUtils.dateOnly(
@@ -126,6 +130,8 @@ class JourneyWizardDraft {
     ResourceType? resourceType,
     String? resourceName,
     String? resourceUrl,
+    String? selectedCourseId,
+    bool clearSelectedCourse = false,
     bool? startsToday,
     DateTime? startDate,
     DateTime? targetCompletionDate,
@@ -140,6 +146,9 @@ class JourneyWizardDraft {
       resourceType: resourceType ?? this.resourceType,
       resourceName: resourceName ?? this.resourceName,
       resourceUrl: resourceUrl ?? this.resourceUrl,
+      selectedCourseId: clearSelectedCourse
+          ? null
+          : (selectedCourseId ?? this.selectedCourseId),
       startsToday: startsToday ?? this.startsToday,
       startDate: startDate ?? this.startDate,
       targetCompletionDate: targetCompletionDate ?? this.targetCompletionDate,
@@ -155,8 +164,29 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
 
   final DateTime Function() _clock;
 
-  void reset({bool isQueueMode = false}) {
+  void reset({bool isQueueMode = false, FinishXCourse? preselectedCourse}) {
     state = JourneyWizardDraft.initial(_clock(), isQueueMode: isQueueMode);
+    if (preselectedCourse != null) {
+      applyCourse(preselectedCourse);
+    }
+  }
+
+  void applyCourse(FinishXCourse course) {
+    final daysHorizon = (course.estimatedWeeks * 7).clamp(14, 365);
+    final newTarget = state.startDate.add(Duration(days: daysHorizon));
+    state = state.copyWith(
+      journeyName: course.title,
+      category: course.journeyCategory,
+      resourceType: course.resourceType,
+      resourceName: '${course.shortProvider} · ${course.title}',
+      resourceUrl: course.courseUrl,
+      selectedCourseId: course.id,
+      targetCompletionDate: newTarget,
+    );
+  }
+
+  void clearSelectedCourse() {
+    state = state.copyWith(clearSelectedCourse: true);
   }
 
   void setStep(int step) {

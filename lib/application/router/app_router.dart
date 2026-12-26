@@ -9,6 +9,8 @@ import '../../features/auth/splash_screen.dart';
 import '../../features/auth/welcome_screen.dart';
 import '../../features/completion/journey_completion_reflection_screen.dart';
 import '../../features/completion/journey_completion_screen.dart';
+import '../../features/courses/course_detail_screen.dart';
+import '../../features/courses/courses_discovery_screen.dart';
 import '../../features/dashboard/home_dashboard_screen.dart';
 import '../../features/dashboard/notifications_screen.dart';
 import '../../features/dashboard/profile_settings_screen.dart';
@@ -46,7 +48,11 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/wizard',
         builder: (context, state) {
           final isQueue = state.uri.queryParameters['mode'] == 'queue';
-          return JourneyWizardScreen(isQueueMode: isQueue);
+          final courseId = state.uri.queryParameters['courseId'];
+          return JourneyWizardScreen(
+            isQueueMode: isQueue,
+            initialCourseId: courseId,
+          );
         },
       ),
       GoRoute(
@@ -91,6 +97,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/courses',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) => const CoursesDiscoveryScreen(),
+      ),
+      GoRoute(
+        path: '/courses/:courseId',
+        parentNavigatorKey: _rootNavigatorKey,
+        builder: (context, state) {
+          final courseId = state.pathParameters['courseId']!;
+          return CourseDetailScreen(courseId: courseId);
+        },
       ),
       GoRoute(
         path: '/archive/:archiveId',

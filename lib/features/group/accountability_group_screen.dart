@@ -1,14 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../application/providers/app_providers.dart';
+import '../../application/providers/courses_provider.dart';
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
+import '../../core/theme/finishx_typography.dart';
 import '../../core/utils/date_time_utils.dart';
+import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
 import '../../core/widgets/finishx_empty_state.dart';
 import '../../domain/enums/app_enums.dart';
 import '../../domain/models/feed_activity.dart';
+import '../../domain/models/finishx_course.dart';
 
 class AccountabilityGroupScreen extends ConsumerStatefulWidget {
   const AccountabilityGroupScreen({super.key});
@@ -22,12 +27,113 @@ class _AccountabilityGroupScreenState
     extends ConsumerState<AccountabilityGroupScreen> {
   int _selectedTabIndex = 0; // 0: Activity, 1: Members
 
+  Future<void> _showGroupPromptReplySheet({
+    required BuildContext context,
+    required FinishXCourse course,
+    required CourseWeekBreakdown week,
+  }) async {
+    final ctrl = TextEditingController();
+    final submitted = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0D2622),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 16,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'FINISHX AUTO GROUP DISCUSSION PROMPT',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.5,
+                  color: FinishXColors.kineticMint,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                week.discussionPrompt,
+                style: const TextStyle(
+                  fontFamily: FinishXTypography.headingFont,
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: ctrl,
+                maxLines: 3,
+                autofocus: true,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: 'Share a brief progress takeaway with your cohort...',
+                  hintStyle: const TextStyle(color: Color(0xFF7B9B91)),
+                  filled: true,
+                  fillColor: const Color(0xFF153B35).withValues(alpha: 0.7),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              FinishXPrimaryButton(
+                label: 'Share Takeaway with Group',
+                useMintFill: true,
+                onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+
+    if (submitted != null && submitted.isNotEmpty) {
+      await ref
+          .read(coursesControllerProvider.notifier)
+          .sharePromptResponseWithGroup(
+            course: course,
+            week: week,
+            responseText: submitted,
+          );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final groupState = ref.watch(groupControllerProvider);
+    final coursesState = ref.watch(coursesControllerProvider);
+    final courseRepo = ref.watch(courseRepositoryProvider);
+    final openJourney = ref.watch(journeyWorkspaceProvider).openJourney;
     final now = ref.watch(clockProvider)();
     final group = groupState.group;
     final textTheme = Theme.of(context).textTheme;
+
+    ActiveCourseDiscussionContext? promptCtx = coursesState
+        .activeDiscussionPromptFor(openJourney);
+    if (promptCtx == null && group != null) {
+      final fallback = courseRepo.getRecommendedForJourney(
+        activeCategory: group.category,
+        limit: 1,
+      );
+      if (fallback.isNotEmpty && fallback.first.weeklyBreakdowns.isNotEmpty) {
+        promptCtx = ActiveCourseDiscussionContext(
+          course: fallback.first,
+          week: fallback.first.weeklyBreakdowns.first,
+        );
+      }
+    }
 
     return Scaffold(
       backgroundColor: FinishXColors.darkBg,
@@ -205,6 +311,19 @@ class _AccountabilityGroupScreenState
 
                       // Tab Content
                       if (_selectedTabIndex == 0) ...[
+                        if (promptCtx != null) ...[
+                          _AutoGroupDiscussionPromptCard(
+                            contextData: promptCtx,
+                            onShareTakeaway: () => _showGroupPromptReplySheet(
+                              context: context,
+                              course: promptCtx!.course,
+                              week: promptCtx.week,
+                            ),
+                            onOpenCourse: () =>
+                                context.push('/courses/${promptCtx!.course.id}'),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         ...groupState.feed.map(
                           (activity) => Padding(
                             padding: const EdgeInsets.only(bottom: 10),
@@ -525,6 +644,95 @@ class _FeedActivityCard extends StatelessWidget {
                 ),
               );
             }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AutoGroupDiscussionPromptCard extends StatelessWidget {
+  const _AutoGroupDiscussionPromptCard({
+    required this.contextData,
+    required this.onShareTakeaway,
+    required this.onOpenCourse,
+  });
+
+  final ActiveCourseDiscussionContext contextData;
+  final VoidCallback onShareTakeaway;
+  final VoidCallback onOpenCourse;
+
+  @override
+  Widget build(BuildContext context) {
+    final course = contextData.course;
+    final week = contextData.week;
+
+    return FinishXCard(
+      variant: FinishXCardVariant.mintTint,
+      padding: const EdgeInsets.all(FinishXSpacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: FinishXColors.kineticMint,
+              ),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text(
+                  'WEEKLY COHORT PROMPT · AUTO BY FINISHX',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                    color: FinishXColors.kineticMint,
+                  ),
+                ),
+              ),
+              GestureDetector(
+                onTap: onOpenCourse,
+                child: Text(
+                  '${course.id} →',
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: FinishXColors.kineticMint,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${course.title} · ${week.weekLabel} (${week.progressBoardLabel})',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFA8C1B8),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '“${week.discussionPrompt}”',
+            style: const TextStyle(
+              fontFamily: FinishXTypography.headingFont,
+              fontSize: 14.2,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 12),
+          FinishXSecondaryButton(
+            label: 'Share Takeaway with Group',
+            compact: true,
+            icon: Icons.groups_2_outlined,
+            onPressed: onShareTakeaway,
           ),
         ],
       ),

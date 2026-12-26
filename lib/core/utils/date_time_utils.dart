@@ -45,6 +45,10 @@ abstract final class DateTimeUtils {
     return DateFormat('EEEE, MMM d').format(dt.toLocal());
   }
 
+  static String formatShortDayDate(DateTime dt) {
+    return DateFormat('EEE, d MMM').format(dt.toLocal());
+  }
+
   static String formatRelativeDateTime(DateTime dt, DateTime now) {
     final local = dt.toLocal();
     final localNow = now.toLocal();

@@ -697,6 +697,11 @@ class JourneyWorkspaceController
   void acknowledgeMissedSession(String sessionId) {
     state = state.copyWith(dismissedMissedSessionId: sessionId);
   }
+
+  Future<void> updateJourneyResource(LearningResource resource) async {
+    await _repo.updateOpenJourneyResource(resource: resource, now: _now());
+    _syncDownstream();
+  }
 }
 
 final journeyWorkspaceProvider =

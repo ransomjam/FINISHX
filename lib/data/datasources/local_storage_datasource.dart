@@ -23,6 +23,8 @@ class LocalStorageDataSource {
   static const String keyOfflineMode = 'fx_offline_mode_v1';
   static const String keyLastLocalSave = 'fx_last_local_save_v1';
   static const String keyLastRemoteSync = 'fx_last_remote_sync_v1';
+  static const String keyCourseProgress = 'fx_course_progress_v1';
+  static const String keyRecentCourseIds = 'fx_recent_course_ids_v1';
 
   Map<String, dynamic>? readObject(String key) {
     final raw = _prefs.getString(key);

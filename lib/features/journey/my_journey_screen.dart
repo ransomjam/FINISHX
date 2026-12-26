@@ -3,15 +3,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../application/providers/app_providers.dart';
+import '../../application/providers/courses_provider.dart';
 import '../../application/providers/wizard_draft_provider.dart';
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
+import '../../core/theme/finishx_typography.dart';
 import '../../core/utils/date_time_utils.dart';
+import '../../core/widgets/course_thumbnail_image.dart';
+import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
 import '../../core/widgets/finishx_empty_state.dart';
 import '../../domain/enums/app_enums.dart';
+import '../../domain/models/finishx_course.dart';
 import '../../domain/models/journey.dart';
 import '../../domain/services/progress_metrics_service.dart';
+import '../courses/widgets/course_picker_sheet.dart';
+import '../courses/widgets/course_weekly_breakdown_section.dart';
 import 'widgets/journey_dialogs.dart';
 
 class MyJourneyScreen extends ConsumerStatefulWidget {
@@ -29,8 +36,17 @@ class _MyJourneyScreenState extends ConsumerState<MyJourneyScreen> {
     final workspace = ref.watch(journeyWorkspaceProvider);
     final queueCount = ref.watch(archiveQueueControllerProvider).queue.length;
     final metrics = ref.watch(progressMetricsServiceProvider);
+    final courseRepo = ref.watch(courseRepositoryProvider);
+    final coursesState = ref.watch(coursesControllerProvider);
     final now = ref.watch(clockProvider)();
     final journey = workspace.openJourney;
+    final linkedCourse = courseRepo.getCourseById(journey?.resource.courseId);
+    final journeyProgress = journey != null
+        ? metrics.evaluateJourneyProgress(
+            journey: journey,
+            sessions: workspace.sessions,
+          )
+        : null;
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
@@ -126,9 +142,9 @@ class _MyJourneyScreenState extends ConsumerState<MyJourneyScreen> {
                                 ],
                               ),
                             ),
-                            const Text(
-                              '18%',
-                              style: TextStyle(
+                            Text(
+                              '${journeyProgress?.percentage ?? 0}%',
+                              style: const TextStyle(
                                 fontSize: 16,
                                 fontWeight: FontWeight.w800,
                                 color: FinishXColors.kineticMint,
@@ -179,6 +195,12 @@ class _MyJourneyScreenState extends ConsumerState<MyJourneyScreen> {
                           workspace: workspace,
                           metrics: metrics,
                           textTheme: textTheme,
+                        ),
+                        const SizedBox(height: FinishXSpacing.lg),
+                        _buildLinkedCourseSection(
+                          context: context,
+                          linkedCourse: linkedCourse,
+                          coursesState: coursesState,
                         ),
                       ] else if (_selectedTabIndex == 1) ...[
                         _buildScheduleTab(
@@ -358,6 +380,139 @@ class _MyJourneyScreenState extends ConsumerState<MyJourneyScreen> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildLinkedCourseSection({
+    required BuildContext context,
+    required FinishXCourse? linkedCourse,
+    required CoursesState coursesState,
+  }) {
+    if (linkedCourse == null) {
+      return FinishXCard(
+        padding: const EdgeInsets.all(FinishXSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(
+                  Icons.school_outlined,
+                  size: 19,
+                  color: FinishXColors.kineticMint,
+                ),
+                const SizedBox(width: 8),
+                const Expanded(
+                  child: Text(
+                    'FinishX Course & Weekly Breakdowns',
+                    style: TextStyle(
+                      fontFamily: FinishXTypography.headingFont,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => context.push('/courses'),
+                  child: const Text(
+                    'Explore →',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: FinishXColors.kineticMint,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const Text(
+              'Link one of 150 FinishX courses to track weekly milestones and unlock automatic group discussion prompts.',
+              style: TextStyle(fontSize: 12, color: Color(0xFFA8C1B8)),
+            ),
+            const SizedBox(height: 12),
+            FinishXSecondaryButton(
+              label: 'Attach a FinishX Course',
+              compact: true,
+              icon: Icons.add_link_rounded,
+              onPressed: () async {
+                final picked = await CoursePickerBottomSheet.show(context);
+                if (picked != null) {
+                  await ref
+                      .read(coursesControllerProvider.notifier)
+                      .linkCourseToActiveJourney(picked);
+                }
+              },
+            ),
+          ],
+        ),
+      );
+    }
+
+    final prog = coursesState.progressFor(linkedCourse.id);
+    final pct = prog?.progressPercentageForTotal(linkedCourse.totalWeeks) ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FinishXCard(
+          onTap: () => context.push('/courses/${linkedCourse.id}'),
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              CourseThumbnailImage(
+                course: linkedCourse,
+                width: 88,
+                height: 62,
+                borderRadius: 11,
+                progressPercentage: pct,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'LINKED FINISHX COURSE',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                        color: FinishXColors.kineticMint,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      linkedCourse.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontFamily: FinishXTypography.headingFont,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${linkedCourse.shortProvider} · ${linkedCourse.shortDuration}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFFA8C1B8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: FinishXColors.kineticMint,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        CourseWeeklyBreakdownSection(course: linkedCourse),
+      ],
     );
   }
 

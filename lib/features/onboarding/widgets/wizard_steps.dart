@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../application/providers/courses_provider.dart';
 import '../../../application/providers/wizard_draft_provider.dart';
 import '../../../core/theme/finishx_colors.dart';
 import '../../../core/theme/finishx_spacing.dart';
+import '../../../core/theme/finishx_typography.dart';
 import '../../../core/utils/date_time_utils.dart';
+import '../../../core/widgets/course_thumbnail_image.dart';
 import '../../../core/widgets/finishx_buttons.dart';
 import '../../../core/widgets/finishx_card.dart';
 import '../../../domain/enums/app_enums.dart';
+import '../../courses/widgets/course_picker_sheet.dart';
 
 /// Step 1 — Journey Name (Exact layout from Screen 4 in mockup)
 class WizardStepName extends ConsumerStatefulWidget {
@@ -43,8 +47,20 @@ class _WizardStepNameState extends ConsumerState<WizardStepName> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String>(journeyWizardProvider.select((s) => s.journeyName), (
+      prev,
+      next,
+    ) {
+      if (_controller.text != next) {
+        _controller.text = next;
+        _controller.selection = TextSelection.collapsed(offset: next.length);
+      }
+    });
+
     final draft = ref.watch(journeyWizardProvider);
     final notifier = ref.read(journeyWizardProvider.notifier);
+    final courseRepo = ref.watch(courseRepositoryProvider);
+    final selectedCourse = courseRepo.getCourseById(draft.selectedCourseId);
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -143,6 +159,111 @@ class _WizardStepNameState extends ConsumerState<WizardStepName> {
             ),
           );
         }),
+        const SizedBox(height: FinishXSpacing.md),
+
+        // Optional FinishX Starter Course Selector in Onboarding Step 1
+        FinishXCard(
+          variant: selectedCourse != null
+              ? FinishXCardVariant.mintTint
+              : FinishXCardVariant.surface,
+          padding: const EdgeInsets.all(FinishXSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'OPTIONAL · START WITH A FINISHX COURSE',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.5,
+                        color: FinishXColors.kineticMint,
+                      ),
+                    ),
+                  ),
+                  if (selectedCourse != null)
+                    GestureDetector(
+                      onTap: notifier.clearSelectedCourse,
+                      child: const Text(
+                        'Clear',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFFA8C1B8),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (selectedCourse != null) ...[
+                Row(
+                  children: [
+                    CourseThumbnailImage(
+                      course: selectedCourse,
+                      width: 84,
+                      height: 58,
+                      borderRadius: 10,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            selectedCourse.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: FinishXTypography.headingFont,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            '${selectedCourse.shortProvider} · ${selectedCourse.totalWeeks} weekly milestones',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: Color(0xFFA8C1B8),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ] else ...[
+                const Text(
+                  'Choose from 150 curated courses to automatically track weekly milestones and unlock group discussion prompts.',
+                  style: TextStyle(fontSize: 12, color: Color(0xFFA8C1B8)),
+                ),
+                const SizedBox(height: 10),
+              ],
+              FinishXSecondaryButton(
+                label: selectedCourse != null
+                    ? 'Switch FinishX Course'
+                    : 'Choose a FinishX Course (Optional)',
+                compact: true,
+                icon: Icons.school_outlined,
+                onPressed: () async {
+                  final picked = await CoursePickerBottomSheet.show(
+                    context,
+                    selectedCourseId: draft.selectedCourseId,
+                  );
+                  if (picked != null) {
+                    notifier.applyCourse(picked);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -221,8 +342,27 @@ class _WizardStepResourceState extends ConsumerState<WizardStepResource> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<String>(journeyWizardProvider.select((s) => s.resourceName), (
+      prev,
+      next,
+    ) {
+      if (_nameCtrl.text != next) {
+        _nameCtrl.text = next;
+      }
+    });
+    ref.listen<String>(journeyWizardProvider.select((s) => s.resourceUrl), (
+      prev,
+      next,
+    ) {
+      if (_urlCtrl.text != next) {
+        _urlCtrl.text = next;
+      }
+    });
+
     final draft = ref.watch(journeyWizardProvider);
     final notifier = ref.read(journeyWizardProvider.notifier);
+    final courseRepo = ref.watch(courseRepositoryProvider);
+    final selectedCourse = courseRepo.getCourseById(draft.selectedCourseId);
     final textTheme = Theme.of(context).textTheme;
 
     return Column(
@@ -241,6 +381,23 @@ class _WizardStepResourceState extends ConsumerState<WizardStepResource> {
           style: textTheme.bodyMedium?.copyWith(
             color: FinishXColors.textSecondary,
           ),
+        ),
+        const SizedBox(height: FinishXSpacing.md),
+        FinishXSecondaryButton(
+          label: selectedCourse != null
+              ? 'Linked: ${selectedCourse.title}'
+              : 'Or Link a FinishX Catalogue Course (150)',
+          compact: true,
+          icon: Icons.school_outlined,
+          onPressed: () async {
+            final picked = await CoursePickerBottomSheet.show(
+              context,
+              selectedCourseId: draft.selectedCourseId,
+            );
+            if (picked != null) {
+              notifier.applyCourse(picked);
+            }
+          },
         ),
         const SizedBox(height: FinishXSpacing.lg),
         ...ResourceType.values.map(

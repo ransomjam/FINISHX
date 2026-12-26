@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../application/providers/app_providers.dart';
+import '../../application/providers/courses_provider.dart';
 import '../../application/providers/wizard_draft_provider.dart';
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
@@ -12,9 +13,14 @@ import '../../core/widgets/finishx_progress.dart';
 import 'widgets/wizard_steps.dart';
 
 class JourneyWizardScreen extends ConsumerStatefulWidget {
-  const JourneyWizardScreen({super.key, this.isQueueMode = false});
+  const JourneyWizardScreen({
+    super.key,
+    this.isQueueMode = false,
+    this.initialCourseId,
+  });
 
   final bool isQueueMode;
+  final String? initialCourseId;
 
   @override
   ConsumerState<JourneyWizardScreen> createState() =>
@@ -30,9 +36,15 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final hasOpen = ref.read(journeyWorkspaceProvider).hasOpenJourney;
       final effectiveQueue = widget.isQueueMode || hasOpen;
+      final existingSelectedId =
+          widget.initialCourseId ??
+          ref.read(journeyWizardProvider).selectedCourseId;
+      final preselected = ref
+          .read(courseRepositoryProvider)
+          .getCourseById(existingSelectedId);
       ref
           .read(journeyWizardProvider.notifier)
-          .reset(isQueueMode: effectiveQueue);
+          .reset(isQueueMode: effectiveQueue, preselectedCourse: preselected);
     });
   }
 
@@ -44,6 +56,17 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
     try {
       final workspaceCtrl = ref.read(journeyWorkspaceProvider.notifier);
       final hasOpen = ref.read(journeyWorkspaceProvider).hasOpenJourney;
+
+      if (draft.selectedCourseId != null) {
+        final course = ref
+            .read(courseRepositoryProvider)
+            .getCourseById(draft.selectedCourseId);
+        if (course != null) {
+          await ref
+              .read(coursesControllerProvider.notifier)
+              .setFollowing(course, isFollowing: true);
+        }
+      }
 
       if (draft.isQueueMode || hasOpen) {
         await workspaceCtrl.enqueueFutureJourney(

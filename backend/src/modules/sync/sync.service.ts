@@ -122,6 +122,15 @@ export class SyncService {
         }
         break;
 
+      case 'course.follow':
+      case 'course.unfollow':
+      case 'course.week_completed':
+      case 'course.week_uncompleted':
+        logger.info(
+          `Processed course progress sync event ${eventType} for user ${userId}: ${JSON.stringify(payload)}`
+        );
+        break;
+
       default:
         logger.info(`Unknown or informational sync event: ${eventType}`);
         break;

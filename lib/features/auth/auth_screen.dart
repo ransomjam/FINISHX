@@ -3,12 +3,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../application/providers/app_providers.dart';
+import '../../application/providers/courses_provider.dart';
 import '../../application/providers/wizard_draft_provider.dart';
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
+import '../../core/theme/finishx_typography.dart';
+import '../../core/widgets/course_thumbnail_image.dart';
 import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
+import '../../data/datasources/course_catalogue_data.dart';
 import '../../domain/enums/app_enums.dart';
+import '../../domain/models/finishx_course.dart';
+import '../courses/widgets/course_picker_sheet.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key, this.isSignInIntent = false});
@@ -25,6 +31,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _emailController = TextEditingController();
   bool _showEmailForm = false;
   bool _isSubmitting = false;
+  FinishXCourse? _selectedStarterCourse;
 
   @override
   void initState() {
@@ -51,14 +58,29 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           .signIn(provider: provider, displayName: name, email: email);
       await ref.read(journeyWorkspaceProvider.notifier).reconcileTimeline();
 
+      final starterCourse = _selectedStarterCourse;
+      if (starterCourse != null) {
+        await ref
+            .read(coursesControllerProvider.notifier)
+            .setFollowing(starterCourse, isFollowing: true);
+      }
+
       if (!mounted) return;
       final workspace = ref.read(journeyWorkspaceProvider);
       final archives = ref.read(archiveQueueControllerProvider).archives;
       if (workspace.hasOpenJourney || archives.isNotEmpty) {
         context.go('/home');
       } else {
-        ref.read(journeyWizardProvider.notifier).reset(isQueueMode: false);
-        context.go('/wizard');
+        ref
+            .read(journeyWizardProvider.notifier)
+            .reset(isQueueMode: false, preselectedCourse: starterCourse);
+        if (starterCourse != null) {
+          context.go(
+            '/wizard?courseId=${Uri.encodeComponent(starterCourse.id)}',
+          );
+        } else {
+          context.go('/wizard');
+        }
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -124,6 +146,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final starterPreviews = kFinishXCourseCatalogue
+        .where((c) => c.isFeatured)
+        .take(8)
+        .toList();
 
     return Scaffold(
       backgroundColor: FinishXColors.darkBg,
@@ -149,7 +175,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                const SizedBox(height: FinishXSpacing.lg),
+                const SizedBox(height: FinishXSpacing.md),
                 Text(
                   widget.isSignInIntent
                       ? 'Welcome back'
@@ -170,7 +196,175 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     color: FinishXColors.textSecondary,
                   ),
                 ),
-                const SizedBox(height: FinishXSpacing.xxl),
+                const SizedBox(height: FinishXSpacing.lg),
+
+                // Optional Starter Course Picker during Sign Up
+                if (!widget.isSignInIntent) ...[
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF132A24),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: _selectedStarterCourse != null
+                            ? FinishXColors.kineticMint.withValues(alpha: 0.55)
+                            : FinishXColors.cardBorder,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Start with a Course (Optional)',
+                                style: TextStyle(
+                                  fontFamily: FinishXTypography.headingFont,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () async {
+                                final picked =
+                                    await CoursePickerBottomSheet.show(
+                                      context,
+                                      selectedCourseId:
+                                          _selectedStarterCourse?.id,
+                                    );
+                                if (picked != null && mounted) {
+                                  setState(
+                                    () => _selectedStarterCourse = picked,
+                                  );
+                                }
+                              },
+                              child: const Text(
+                                'Browse 150 →',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: FinishXColors.kineticMint,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          _selectedStarterCourse != null
+                              ? 'Selected: ${_selectedStarterCourse!.title}'
+                              : 'Pick a curated course to pre-load weekly milestones & group prompts, or skip.',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: _selectedStarterCourse != null
+                                ? FinishXColors.kineticMint
+                                : FinishXColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          height: 124,
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: starterPreviews.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(width: 10),
+                            itemBuilder: (context, index) {
+                              final course = starterPreviews[index];
+                              final selected =
+                                  _selectedStarterCourse?.id == course.id;
+                              return GestureDetector(
+                                onTap: () {
+                                  setState(() {
+                                    _selectedStarterCourse = selected
+                                        ? null
+                                        : course;
+                                  });
+                                },
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  width: 148,
+                                  padding: const EdgeInsets.all(7),
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? FinishXColors.kineticMint.withValues(
+                                            alpha: 0.15,
+                                          )
+                                        : const Color(0xFF0D211C),
+                                    borderRadius: BorderRadius.circular(13),
+                                    border: Border.all(
+                                      color: selected
+                                          ? FinishXColors.kineticMint
+                                          : FinishXColors.cardBorder,
+                                      width: selected ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      CourseThumbnailImage(
+                                        course: course,
+                                        height: 58,
+                                        borderRadius: 9,
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        course.title,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontFamily:
+                                              FinishXTypography.headingFont,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1.2,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              course.shortProvider,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 9.5,
+                                                color: Color(0xFFA8C1B8),
+                                              ),
+                                            ),
+                                          ),
+                                          if (selected)
+                                            const Icon(
+                                              Icons.check_circle_rounded,
+                                              size: 14,
+                                              color: FinishXColors.kineticMint,
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: FinishXSpacing.lg),
+                ],
 
                 // Continue with Google (White pill)
                 _MockupAuthProviderButton(

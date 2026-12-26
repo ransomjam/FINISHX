@@ -1,0 +1,309 @@
+<!DOCTYPE html><html class="dark" lang="en"><head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport">
+<title>FinishX - Home Dashboard</title>
+<!-- Google Fonts: Manrope (Headings) & Inter (Body) -->
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Manrope:wght@600;700;800&amp;display=swap" rel="stylesheet">
+<!-- Tailwind CSS v3 CDN -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Tailwind Configuration -->
+<script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            heading: ['Manrope', 'sans-serif'],
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            forest: {
+              950: '#061C19',
+              900: '#0A2622',
+              800: '#183B36',
+            },
+            mint: {
+              DEFAULT: '#72E3B6',
+              dark: '#4BC998',
+            },
+            secondary: '#A8C1B8',
+            accentOrange: '#FF8A00',
+          },
+        },
+      },
+    };
+  </script>
+<!-- Ambient Background & Base Styles -->
+<style data-purpose="ambient-background">
+    body {
+      background-color: #061C19;
+      color: #FFFFFF;
+      font-family: 'Inter', sans-serif;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+
+    /* Subtle emerald/teal ambient lighting */
+    .ambient-glow {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background:
+        radial-gradient(circle at 80% 10%, rgba(114, 227, 182, 0.12) 0%, transparent 45%),
+        radial-gradient(circle at 15% 45%, rgba(24, 59, 54, 0.35) 0%, transparent 50%),
+        radial-gradient(circle at 85% 85%, rgba(114, 227, 182, 0.08) 0%, transparent 45%);
+    }
+  </style>
+<!-- Glassmorphism Card & Navigation Styles -->
+<style data-purpose="glassmorphism">
+    .glass-card {
+      background: linear-gradient(145deg, rgba(24, 59, 54, 0.55) 0%, rgba(12, 36, 32, 0.65) 100%);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(114, 227, 182, 0.16);
+      box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.35);
+    }
+
+    .glass-nav {
+      background: linear-gradient(180deg, rgba(24, 59, 54, 0.82) 0%, rgba(10, 32, 28, 0.92) 100%);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border: 1px solid rgba(114, 227, 182, 0.18);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full max-w-[390px] mx-auto relative selection:bg-mint selection:text-forest-950">
+<!-- Ambient Background Layer -->
+<div aria-hidden="true" class="ambient-glow"></div>
+<!-- Main Scrollable Container -->
+<div class="relative z-10 flex flex-col min-h-screen pb-28 px-4 pt-5">
+<!-- BEGIN: HeaderSection -->
+<header class="flex items-center justify-between mb-5" data-purpose="dashboard-header">
+<!-- Greeting & Date -->
+<div class="flex flex-col">
+<h1 class="font-heading text-[22px] font-bold tracking-tight text-white leading-tight">
+          Good morning, Jam. <span class="inline-block">👋</span>
+</h1>
+<p class="text-[13px] text-secondary mt-0.5 font-normal">
+          Mon, 25 Nov 2026
+        </p>
+</div>
+<!-- User Profile Avatar -->
+<div class="shrink-0">
+<img alt="Jam profile avatar" class="w-11 h-11 rounded-full object-cover border-2 border-mint/40 shadow-md" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDmBUrSE8xGCKe9hdKhVjwyQF0IsSOPejUI8mrM32xme6b15psQPPX8siA-35yZewwJwBEssbiiLqRNWxRdWR9gkkJa5UV1d0EBpqXcPxS4NtS2iLtHNCYVNGTw0icOJIflzadIL7sS75yiqVARbj6vta3BpYtKKuCToNQsvdam098dA_jfgPNF1rBGefvGKG-VJW1Y3daMW0GIFQ1v0GNaKtriYna8cA2cvC2f4CVp">
+</div>
+</header>
+<!-- END: HeaderSection -->
+<!-- Main Content Area -->
+<main class="flex flex-col gap-4">
+<!-- BEGIN: ActiveJourneySection -->
+<section aria-label="My Active Journey" data-purpose="active-journey-card">
+<div class="glass-card rounded-2xl p-4">
+<span class="block text-[12px] font-medium text-secondary tracking-wide">
+            My Active Journey
+          </span>
+<h2 class="font-heading text-[18px] font-bold text-white mt-0.5 leading-snug">
+            Become a Data Scientist
+          </h2>
+<!-- Journey Date Range -->
+<div class="flex items-center gap-1.5 text-[12px] text-secondary mt-1.5">
+<svg class="w-3.5 h-3.5 text-secondary shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span>1 Jul – 31 Dec 2026</span>
+</div>
+<!-- Progress Percentage & Bar -->
+<div class="mt-3">
+<div class="flex items-baseline justify-between mb-1.5">
+<span class="font-heading text-[24px] font-extrabold text-mint leading-none">
+                18%
+              </span>
+</div>
+<div class="w-full h-2 bg-forest-950/80 rounded-full overflow-hidden border border-white/5">
+<div aria-valuemax="100" aria-valuemin="0" aria-valuenow="18" class="h-full bg-mint rounded-full" role="progressbar" style="width: 18%;"></div>
+</div>
+</div>
+</div>
+</section>
+<!-- END: ActiveJourneySection -->
+<!-- BEGIN: NextCommitmentSection -->
+<section aria-label="Next Commitment" data-purpose="next-commitment-card">
+<div class="glass-card rounded-2xl p-4">
+<!-- Card Header with Upcoming Badge -->
+<div class="flex items-center justify-between mb-3">
+<h2 class="font-heading text-[16px] font-bold text-white">
+              Next Commitment
+            </h2>
+<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-mint text-forest-950">
+              Upcoming
+            </span>
+</div>
+<!-- Commitment Details Row -->
+<div class="flex items-center justify-between text-[12px] text-white/90 mb-4 gap-2">
+<!-- Date -->
+<div class="flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5 text-secondary shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="whitespace-nowrap">Wed, 26 Nov</span>
+</div>
+<!-- Time -->
+<div class="flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5 text-secondary shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="whitespace-nowrap">6:00 PM – 7:00 PM</span>
+</div>
+<!-- Countdown -->
+<div class="flex items-center gap-1.5">
+<svg class="w-3.5 h-3.5 text-secondary shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="whitespace-nowrap">In 8h 30m</span>
+</div>
+</div>
+<!-- Primary CTA Button -->
+<button class="w-full py-2.5 px-4 rounded-xl bg-mint hover:bg-mint-dark active:scale-[0.99] transition-all text-forest-950 font-heading font-bold text-[14px] flex items-center justify-center gap-2 shadow-lg shadow-mint/15" type="button">
+<span>Start Session</span>
+<svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24">
+<path d="M8 5v14l11-7z"></path>
+</svg>
+</button>
+</div>
+</section>
+<!-- END: NextCommitmentSection -->
+<!-- BEGIN: WeeklyPerformanceSection -->
+
+<!-- END: WeeklyPerformanceSection -->
+<!-- BEGIN: CoursesForYouSection -->
+<section aria-label="Courses for You" class="mt-1" data-purpose="courses-section">
+<!-- Section Header -->
+<div class="flex items-center justify-between">
+<h2 class="font-heading text-[18px] font-bold text-white">
+            Courses for You
+          </h2>
+<a class="text-[12px] font-semibold text-mint hover:underline flex items-center gap-1" href="#">
+<span>Explore Courses</span>
+<span aria-hidden="true">→</span>
+</a>
+</div>
+<p class="text-[12px] text-secondary mt-0.5 mb-3">
+          Continue learning and build new skills for your journey.
+        </p>
+<!-- 2x2 Course Cards Grid -->
+<div class="grid grid-cols-2 gap-3">
+<!-- Course Card 1 -->
+<article class="glass-card rounded-2xl p-2.5 flex flex-col justify-between">
+<div>
+<img alt="Data Analytics Fundamentals thumbnail" class="w-full h-20 object-cover rounded-xl mb-2.5 border border-white/10" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBMJFbJt1uBLO8Xc6jwKscly5Ew-5YFWU-hFORdgukLwEl99xIc3cHKsutzNrzxlndeqf9wAx_octlYkvyLVtTFih59Ic-k2pnXyQTVP5QAuh_7Rdyuws4MRk87dzEGNPmehTWRCXkbexqbyaXV2Qag0frIrviY9TtaWi1sgosrm3HK2yc1fz4VpdvfX2OKQ2HOzsDvSHMM4JaNt5ktZr5XpWET8QUhQ8oU1hDviNGL">
+<h3 class="font-heading text-[13px] font-bold text-white leading-snug line-clamp-2">
+                Data Analytics Fundamentals
+              </h3>
+<p class="text-[11px] text-secondary mt-1">Coursera</p>
+</div>
+<div class="flex items-center justify-between mt-3 pt-1">
+<div class="flex flex-col gap-0.5 text-[10px] text-secondary">
+<span class="flex items-center gap-1">
+<span class="inline-block w-1.5 h-1.5 rounded-full bg-mint"></span>
+                  Beginner
+                </span>
+<span class="flex items-center gap-1">
+<svg class="w-3 h-3 text-secondary" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+                  8 hours
+                </span>
+</div>
+<button aria-label="Play Data Analytics Fundamentals" class="w-7 h-7 rounded-full bg-mint text-forest-950 flex items-center justify-center shrink-0 hover:bg-mint-dark transition-colors" type="button">
+<svg class="w-3.5 h-3.5 fill-current ml-0.5" viewBox="0 0 24 24">
+<path d="M8 5v14l11-7z"></path>
+</svg>
+</button>
+</div>
+</article>
+<!-- Course Card 2 -->
+
+<!-- Course Card 3 -->
+
+<!-- Course Card 4 -->
+<article class="glass-card rounded-2xl p-2.5 flex flex-col justify-between">
+<div>
+<img alt="UX Design Fundamentals thumbnail" class="w-full h-20 object-cover rounded-xl mb-2.5 border border-white/10" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDtwN9kqwxLc8LzOM3Lw8pkKpy_4cDu_Ppc3qiWSs9oH-_Ce-51TexbAq8Yinz-3nNbvSzj3sWDQRKaUNJ_pxUxwpjGX7kP5ue1mVyFfc2hQ_NTNgXdHSgGfAA3cl966BtVYkNiyXv7T4hV25Z-XWwApwqKRye-Nzer8nGY1KGTS7ScemQ-Et2y2U3tKNyKvz6x2ohZmQVwmXPg2eDS4suZGV2STqT-hNdmLd8WS36e">
+<h3 class="font-heading text-[13px] font-bold text-white leading-snug line-clamp-2">
+                UX Design Fundamentals
+              </h3>
+<p class="text-[11px] text-secondary mt-1">Coursera</p>
+</div>
+<div class="flex items-center justify-between mt-3 pt-1">
+<div class="flex flex-col gap-0.5 text-[10px] text-secondary">
+<span class="flex items-center gap-1">
+<span class="inline-block w-1.5 h-1.5 rounded-full bg-mint"></span>
+                  Beginner
+                </span>
+<span class="flex items-center gap-1">
+<svg class="w-3 h-3 text-secondary" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+<path d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+                  10 hours
+                </span>
+</div>
+<button aria-label="Play UX Design Fundamentals" class="w-7 h-7 rounded-full bg-mint text-forest-950 flex items-center justify-center shrink-0 hover:bg-mint-dark transition-colors" type="button">
+<svg class="w-3.5 h-3.5 fill-current ml-0.5" viewBox="0 0 24 24">
+<path d="M8 5v14l11-7z"></path>
+</svg>
+</button>
+</div>
+</article>
+</div>
+</section>
+<!-- END: CoursesForYouSection -->
+</main>
+</div>
+<!-- BEGIN: FloatingBottomNavigation -->
+<nav aria-label="Primary Navigation" class="fixed bottom-4 left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[358px] z-50" data-purpose="floating-bottom-nav">
+<div class="glass-nav rounded-[28px] px-4 py-2.5 flex items-center justify-between relative">
+<!-- Home (Active) -->
+<a class="flex flex-col items-center gap-1 text-mint w-14" href="#">
+<svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
+<path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"></path>
+</svg>
+<span class="text-[11px] font-semibold">Home</span>
+</a>
+<!-- Journey -->
+<a class="flex flex-col items-center gap-1 text-secondary hover:text-white transition-colors w-14" href="#">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<path d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="text-[11px] font-medium">Journey</span>
+</a>
+<!-- Center Floating Action Button (+) -->
+<div class="relative -top-5">
+<button aria-label="Add new commitment or goal" class="w-14 h-14 rounded-full bg-accentOrange hover:brightness-110 active:scale-95 transition-all text-white flex items-center justify-center shadow-lg shadow-accentOrange/40 border-4 border-forest-950" type="button">
+<svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+<path d="M12 4v16m8-8H4" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+</button>
+</div>
+<!-- Group -->
+<a class="flex flex-col items-center gap-1 text-secondary hover:text-white transition-colors w-14" href="#">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<path d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="text-[11px] font-medium">Group</span>
+</a>
+<!-- Archive -->
+<a class="flex flex-col items-center gap-1 text-secondary hover:text-white transition-colors w-14" href="#">
+<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+<path d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4" stroke-linecap="round" stroke-linejoin="round"></path>
+</svg>
+<span class="text-[11px] font-medium">Archive</span>
+</a>
+</div>
+</nav>
+<!-- END: FloatingBottomNavigation -->
+
+
+</body></html>

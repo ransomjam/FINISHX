@@ -22,6 +22,7 @@ import { syncRouter } from './modules/sync/sync.routes';
 import { archiveRouter } from './modules/archive/archive.routes';
 import { queueRouter } from './modules/queue/queue.routes';
 import { notificationsRouter } from './modules/notifications/notifications.routes';
+import { coursesRouter } from './modules/courses/courses.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -74,6 +75,7 @@ export function createApp(): Express {
   apiV1Router.use('/archive', archiveRouter);
   apiV1Router.use('/queue', queueRouter);
   apiV1Router.use('/notifications', notificationsRouter);
+  apiV1Router.use('/courses', coursesRouter);
 
   app.use('/api/v1', apiV1Router);
 
