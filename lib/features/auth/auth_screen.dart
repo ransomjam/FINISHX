@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 
 import '../../application/providers/app_providers.dart';
 import '../../application/providers/courses_provider.dart';
 import '../../application/providers/wizard_draft_provider.dart';
+import '../../core/config/api_config.dart';
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
 import '../../core/theme/finishx_typography.dart';
@@ -56,6 +58,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     required String name,
     required String email,
     String? password,
+    String? googleIdToken,
+    String? avatarUrl,
   }) async {
     setState(() => _isSubmitting = true);
     try {
@@ -66,6 +70,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             displayName: name,
             email: email,
             password: password,
+            googleIdToken: googleIdToken,
+            avatarUrl: avatarUrl,
             isSignIn: _isSignInMode,
           );
       await ref.read(journeyWorkspaceProvider.notifier).reconcileTimeline();
@@ -104,6 +110,44 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _signInWithGoogle() async {
+    setState(() => _isSubmitting = true);
+    try {
+      final googleSignIn = GoogleSignIn(
+        scopes: const ['email', 'profile'],
+        serverClientId: ApiConfig.googleServerClientId.isNotEmpty
+            ? ApiConfig.googleServerClientId
+            : null,
+      );
+      // Allow picking a different Google account cleanly on every sign-in
+      await googleSignIn.signOut().catchError((_) => null);
+      final account = await googleSignIn.signIn();
+      if (account == null) {
+        if (mounted) setState(() => _isSubmitting = false);
+        return;
+      }
+      final auth = await account.authentication;
+      await _authenticateWithProvider(
+        AuthProviderType.google,
+        name: account.displayName ?? account.email.split('@').first,
+        email: account.email,
+        googleIdToken: auth.idToken,
+        avatarUrl: account.photoUrl,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Google Sign-In failed. Ensure Android SHA-1 & Google Sign-In are enabled in Firebase Console. ($e)',
+          ),
+          backgroundColor: FinishXColors.mutedBrick,
+        ),
+      );
     }
   }
 
@@ -394,11 +438,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   label: 'Continue with Google',
                   isWhite: true,
                   iconWidget: const _GoogleGIcon(),
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => _promptProviderIdentityAndSignIn(
-                          AuthProviderType.google,
-                        ),
+                  onPressed: _isSubmitting ? null : _signInWithGoogle,
                 ),
                 const SizedBox(height: 14),
 

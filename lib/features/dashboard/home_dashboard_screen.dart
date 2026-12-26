@@ -11,6 +11,7 @@ import '../../core/theme/finishx_typography.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/finishx_card.dart';
 import '../../core/widgets/finishx_empty_state.dart';
+import '../../core/widgets/finishx_user_avatar.dart';
 import '../courses/widgets/course_grid_card.dart';
 import 'widgets/dashboard_cards.dart';
 
@@ -201,17 +202,10 @@ class HomeDashboardScreen extends ConsumerWidget {
                                 width: 1.8,
                               ),
                             ),
-                            child: CircleAvatar(
+                            child: FinishXUserAvatar(
+                              initials: user?.initials ?? 'FX',
+                              avatarUrl: user?.avatarUrl,
                               radius: 16,
-                              backgroundColor: FinishXColors.cardSurfaceLight,
-                              child: Text(
-                                user?.initials ?? 'FX',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 12,
-                                  color: FinishXColors.kineticMint,
-                                ),
-                              ),
                             ),
                           ),
                         ),

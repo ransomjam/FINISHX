@@ -4,6 +4,7 @@ class GroupMember {
     required this.displayName,
     required this.initials,
     required this.joinedAt,
+    this.avatarUrl,
     this.isCurrentUser = false,
   });
 
@@ -11,6 +12,7 @@ class GroupMember {
   final String displayName;
   final String initials;
   final DateTime joinedAt;
+  final String? avatarUrl;
   final bool isCurrentUser;
 
   Map<String, dynamic> toJson() => {
@@ -18,6 +20,7 @@ class GroupMember {
     'displayName': displayName,
     'initials': initials,
     'joinedAt': joinedAt.toIso8601String(),
+    'avatarUrl': avatarUrl,
     'isCurrentUser': isCurrentUser,
   };
 
@@ -26,6 +29,7 @@ class GroupMember {
     displayName: json['displayName'] as String,
     initials: json['initials'] as String,
     joinedAt: DateTime.parse(json['joinedAt'] as String),
+    avatarUrl: json['avatarUrl'] as String?,
     isCurrentUser: json['isCurrentUser'] as bool? ?? false,
   );
 }

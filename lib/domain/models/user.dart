@@ -8,7 +8,8 @@ class User {
     required this.authProvider,
     required this.createdAt,
     required this.lastActiveAt,
-    this.isDemoAccount = true,
+    this.avatarUrl,
+    this.isDemoAccount = false,
   });
 
   final String id;
@@ -17,6 +18,7 @@ class User {
   final AuthProviderType authProvider;
   final DateTime createdAt;
   final DateTime lastActiveAt;
+  final String? avatarUrl;
   final bool isDemoAccount;
 
   String get initials {
@@ -42,6 +44,8 @@ class User {
     String? email,
     AuthProviderType? authProvider,
     DateTime? lastActiveAt,
+    String? avatarUrl,
+    bool clearAvatar = false,
     bool? isDemoAccount,
   }) {
     return User(
@@ -51,6 +55,7 @@ class User {
       authProvider: authProvider ?? this.authProvider,
       createdAt: createdAt,
       lastActiveAt: lastActiveAt ?? this.lastActiveAt,
+      avatarUrl: clearAvatar ? null : (avatarUrl ?? this.avatarUrl),
       isDemoAccount: isDemoAccount ?? this.isDemoAccount,
     );
   }
@@ -62,6 +67,7 @@ class User {
     'authProvider': authProvider.name,
     'createdAt': createdAt.toIso8601String(),
     'lastActiveAt': lastActiveAt.toIso8601String(),
+    'avatarUrl': avatarUrl,
     'isDemoAccount': isDemoAccount,
   };
 
@@ -74,6 +80,7 @@ class User {
     ),
     createdAt: DateTime.parse(json['createdAt'] as String),
     lastActiveAt: DateTime.parse(json['lastActiveAt'] as String),
-    isDemoAccount: json['isDemoAccount'] as bool? ?? true,
+    avatarUrl: json['avatarUrl'] as String?,
+    isDemoAccount: json['isDemoAccount'] as bool? ?? false,
   );
 }

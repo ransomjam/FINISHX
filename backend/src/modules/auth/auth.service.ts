@@ -258,6 +258,7 @@ export class AuthService {
     try {
       const ticket = await googleClient.verifyIdToken({
         idToken: input.idToken,
+        ...(config.GOOGLE_CLIENT_ID ? { audience: config.GOOGLE_CLIENT_ID } : {}),
       });
       const payload = ticket.getPayload();
       if (!payload || !payload.email) {

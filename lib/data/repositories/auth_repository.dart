@@ -13,16 +13,22 @@ abstract interface class AuthRepository {
     required String displayName,
     required String email,
     String? password,
+    String? googleIdToken,
+    String? avatarUrl,
     bool isSignIn = false,
   });
-  Future<User> updateProfile({required String displayName});
+  Future<User> updateProfile({
+    String? displayName,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  });
   Future<void> recordActivity(DateTime now);
   Future<void> signOut();
 }
 
 /// Production authentication repository backed by the live FinishX Render API
-/// (`POST /auth/register`, `POST /auth/login`, `POST /auth/logout`) with strict
-/// per-account local storage isolation.
+/// (`POST /auth/register`, `POST /auth/login`, `POST /auth/google`, `POST /auth/logout`)
+/// with strict per-account local storage isolation.
 class HybridCloudAuthRepository implements AuthRepository {
   HybridCloudAuthRepository({
     required LocalStorageDataSource storage,
@@ -45,16 +51,101 @@ class HybridCloudAuthRepository implements AuthRepository {
   DateTime? getPreviousLastActiveAt() =>
       _localFallback.getPreviousLastActiveAt();
 
+  Future<User> _completeCloudSignIn({
+    required Map<String, dynamic> userJson,
+    required Map<String, dynamic> tokensJson,
+    required AuthProviderType provider,
+    required String fallbackName,
+    required String fallbackEmail,
+    String? fallbackAvatarUrl,
+  }) async {
+    final incomingUserId =
+        (userJson['id'] as String?) ?? IdGenerator.next('usr');
+    final previousUserId = _storage.readString(
+      LocalStorageDataSource.keyLastUserId,
+    );
+    final existing = getCurrentUser();
+
+    if (existing == null ||
+        previousUserId == null ||
+        previousUserId != incomingUserId) {
+      await _storage.clearUserScopedData();
+    } else {
+      await _storage.writeDateTime(
+        LocalStorageDataSource.keyPreviousLastActive,
+        existing.lastActiveAt,
+      );
+    }
+
+    final access = tokensJson['accessToken'] as String?;
+    final refresh = tokensJson['refreshToken'] as String?;
+    if (access != null && refresh != null) {
+      await _api.saveTokens(accessToken: access, refreshToken: refresh);
+    }
+
+    final now = DateTime.now();
+    final user = User(
+      id: incomingUserId,
+      name:
+          (userJson['name'] as String?) ??
+          (userJson['fullName'] as String?) ??
+          (fallbackName.isEmpty ? 'Finisher' : fallbackName),
+      email: (userJson['email'] as String?) ?? fallbackEmail,
+      authProvider: provider,
+      avatarUrl: (userJson['avatarUrl'] as String?) ?? fallbackAvatarUrl,
+      createdAt:
+          DateTime.tryParse(userJson['createdAt'] as String? ?? '') ?? now,
+      lastActiveAt: now,
+      isDemoAccount: false,
+    );
+
+    await _storage.writeString(LocalStorageDataSource.keyLastUserId, user.id);
+    await _storage.writeObject(
+      LocalStorageDataSource.keyCurrentUser,
+      user.toJson(),
+    );
+    return user;
+  }
+
   @override
   Future<User> signInWithProvider({
     required AuthProviderType provider,
     required String displayName,
     required String email,
     String? password,
+    String? googleIdToken,
+    String? avatarUrl,
     bool isSignIn = false,
   }) async {
     final trimmedEmail = email.trim().toLowerCase();
     final trimmedName = displayName.trim();
+
+    if (provider == AuthProviderType.google &&
+        googleIdToken != null &&
+        googleIdToken.isNotEmpty) {
+      try {
+        final response = await _api.post(
+          '/auth/google',
+          body: {'idToken': googleIdToken},
+          authenticated: false,
+        );
+        final data = response['data'] as Map<String, dynamic>?;
+        final userJson = data?['user'] as Map<String, dynamic>?;
+        final tokensJson = data?['tokens'] as Map<String, dynamic>?;
+        if (userJson != null && tokensJson != null) {
+          return _completeCloudSignIn(
+            userJson: userJson,
+            tokensJson: tokensJson,
+            provider: AuthProviderType.google,
+            fallbackName: trimmedName,
+            fallbackEmail: trimmedEmail,
+            fallbackAvatarUrl: avatarUrl,
+          );
+        }
+      } on ApiException catch (e) {
+        if (!e.isNetworkError) rethrow;
+      }
+    }
 
     if (provider == AuthProviderType.email &&
         password != null &&
@@ -82,57 +173,14 @@ class HybridCloudAuthRepository implements AuthRepository {
         final tokensJson = data?['tokens'] as Map<String, dynamic>?;
 
         if (userJson != null && tokensJson != null) {
-          final incomingUserId =
-              (userJson['id'] as String?) ?? IdGenerator.next('usr');
-          final previousUserId = _storage.readString(
-            LocalStorageDataSource.keyLastUserId,
+          return _completeCloudSignIn(
+            userJson: userJson,
+            tokensJson: tokensJson,
+            provider: AuthProviderType.email,
+            fallbackName: trimmedName,
+            fallbackEmail: trimmedEmail,
+            fallbackAvatarUrl: avatarUrl,
           );
-          final existing = getCurrentUser();
-
-          // Always wipe previous account's local state when switching accounts
-          // or signing in cleanly after sign-out.
-          if (existing == null ||
-              previousUserId == null ||
-              previousUserId != incomingUserId) {
-            await _storage.clearUserScopedData();
-          } else {
-            await _storage.writeDateTime(
-              LocalStorageDataSource.keyPreviousLastActive,
-              existing.lastActiveAt,
-            );
-          }
-
-          final access = tokensJson['accessToken'] as String?;
-          final refresh = tokensJson['refreshToken'] as String?;
-          if (access != null && refresh != null) {
-            await _api.saveTokens(accessToken: access, refreshToken: refresh);
-          }
-
-          final now = DateTime.now();
-          final user = User(
-            id: incomingUserId,
-            name:
-                (userJson['name'] as String?) ??
-                (userJson['fullName'] as String?) ??
-                (trimmedName.isEmpty ? 'Finisher' : trimmedName),
-            email: (userJson['email'] as String?) ?? trimmedEmail,
-            authProvider: provider,
-            createdAt:
-                DateTime.tryParse(userJson['createdAt'] as String? ?? '') ??
-                now,
-            lastActiveAt: now,
-            isDemoAccount: false,
-          );
-
-          await _storage.writeString(
-            LocalStorageDataSource.keyLastUserId,
-            user.id,
-          );
-          await _storage.writeObject(
-            LocalStorageDataSource.keyCurrentUser,
-            user.toJson(),
-          );
-          return user;
         }
       } on ApiException catch (e) {
         if (!e.isNetworkError) rethrow;
@@ -144,21 +192,37 @@ class HybridCloudAuthRepository implements AuthRepository {
       displayName: displayName,
       email: email,
       password: password,
+      googleIdToken: googleIdToken,
+      avatarUrl: avatarUrl,
       isSignIn: isSignIn,
     );
   }
 
   @override
-  Future<User> updateProfile({required String displayName}) async {
+  Future<User> updateProfile({
+    String? displayName,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  }) async {
     final updated = await _localFallback.updateProfile(
       displayName: displayName,
+      avatarUrl: avatarUrl,
+      clearAvatar: clearAvatar,
     );
     if (_api.hasSessionTokens) {
       try {
-        await _api.patch(
-          '/users/profile',
-          body: {'fullName': displayName.trim()},
-        );
+        final body = <String, dynamic>{};
+        if (displayName != null && displayName.trim().isNotEmpty) {
+          body['fullName'] = displayName.trim();
+        }
+        if (clearAvatar) {
+          body['avatarUrl'] = null;
+        } else if (avatarUrl != null) {
+          body['avatarUrl'] = avatarUrl;
+        }
+        if (body.isNotEmpty) {
+          await _api.patch('/users/profile', body: body);
+        }
       } catch (_) {}
     }
     return updated;
@@ -214,6 +278,8 @@ class LocalDemoAuthRepository implements AuthRepository {
     required String displayName,
     required String email,
     String? password,
+    String? googleIdToken,
+    String? avatarUrl,
     bool isSignIn = false,
   }) async {
     final now = DateTime.now();
@@ -242,6 +308,7 @@ class LocalDemoAuthRepository implements AuthRepository {
       name: trimmedName,
       email: trimmedEmail,
       authProvider: provider,
+      avatarUrl: avatarUrl ?? (isDifferentAccount ? null : existing.avatarUrl),
       createdAt: isDifferentAccount ? now : existing.createdAt,
       lastActiveAt: now,
       isDemoAccount: false,
@@ -256,13 +323,21 @@ class LocalDemoAuthRepository implements AuthRepository {
   }
 
   @override
-  Future<User> updateProfile({required String displayName}) async {
+  Future<User> updateProfile({
+    String? displayName,
+    String? avatarUrl,
+    bool clearAvatar = false,
+  }) async {
     final current = getCurrentUser();
     if (current == null) {
       throw StateError('No signed-in user to update.');
     }
     final updated = current.copyWith(
-      name: displayName.trim(),
+      name: displayName != null && displayName.trim().isNotEmpty
+          ? displayName.trim()
+          : null,
+      avatarUrl: avatarUrl,
+      clearAvatar: clearAvatar,
       lastActiveAt: DateTime.now(),
     );
     await _storage.writeObject(

@@ -181,6 +181,8 @@ class AuthController extends StateNotifier<AuthState> {
     required String displayName,
     required String email,
     String? password,
+    String? googleIdToken,
+    String? avatarUrl,
     bool isSignIn = false,
   }) async {
     final prevUser = _repo.getCurrentUser();
@@ -189,6 +191,8 @@ class AuthController extends StateNotifier<AuthState> {
       displayName: displayName,
       email: email,
       password: password,
+      googleIdToken: googleIdToken,
+      avatarUrl: avatarUrl,
       isSignIn: isSignIn,
     );
 
@@ -231,6 +235,14 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> updateDisplayName(String name) async {
     final updated = await _repo.updateProfile(displayName: name);
+    state = state.copyWith(user: updated);
+  }
+
+  Future<void> updateAvatar(String? avatarUrl, {bool clearAvatar = false}) async {
+    final updated = await _repo.updateProfile(
+      avatarUrl: avatarUrl,
+      clearAvatar: clearAvatar,
+    );
     state = state.copyWith(user: updated);
   }
 

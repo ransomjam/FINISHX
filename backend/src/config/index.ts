@@ -35,6 +35,9 @@ const envSchema = z.object({
   FIREBASE_CLIENT_EMAIL: z.string().optional(),
   FIREBASE_PRIVATE_KEY: z.string().optional(),
 
+  // Google Sign-In OAuth Web Client ID (optional audience check)
+  GOOGLE_CLIENT_ID: z.string().optional(),
+
   // SMTP Settings
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z

@@ -7,6 +7,7 @@ class GroupMessage {
     required this.senderFirstName,
     required this.content,
     required this.createdAt,
+    this.senderAvatarUrl,
     this.isCurrentUser = false,
   });
 
@@ -15,6 +16,7 @@ class GroupMessage {
   final String userId;
   final String senderName;
   final String senderFirstName;
+  final String? senderAvatarUrl;
   final String content;
   final DateTime createdAt;
   final bool isCurrentUser;
@@ -39,6 +41,7 @@ class GroupMessage {
     'userId': userId,
     'senderName': senderName,
     'senderFirstName': senderFirstName,
+    'senderAvatarUrl': senderAvatarUrl,
     'content': content,
     'createdAt': createdAt.toIso8601String(),
     'isCurrentUser': isCurrentUser,
@@ -47,14 +50,14 @@ class GroupMessage {
   factory GroupMessage.fromJson(Map<String, dynamic> json) {
     final senderName = (json['senderName'] as String?) ?? 'Member';
     final senderFirst =
-        (json['senderFirstName'] as String?) ??
-        senderName.split(' ').first;
+        (json['senderFirstName'] as String?) ?? senderName.split(' ').first;
     return GroupMessage(
       id: (json['id'] as String?) ?? '',
       groupId: (json['groupId'] as String?) ?? '',
       userId: (json['userId'] as String?) ?? '',
       senderName: senderName,
       senderFirstName: senderFirst,
+      senderAvatarUrl: json['senderAvatarUrl'] as String?,
       content: (json['content'] as String?) ?? '',
       createdAt:
           DateTime.tryParse((json['createdAt'] as String?) ?? '') ??

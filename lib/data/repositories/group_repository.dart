@@ -281,6 +281,7 @@ class HybridCloudGroupRepository implements GroupRepository {
       userId: user.id,
       senderName: user.name,
       senderFirstName: user.firstName,
+      senderAvatarUrl: user.avatarUrl,
       content: trimmed,
       createdAt: now,
       isCurrentUser: true,
@@ -476,6 +477,7 @@ class HybridCloudGroupRepository implements GroupRepository {
         id: (m['id'] as String?) ?? '',
         displayName: name,
         initials: initials,
+        avatarUrl: m['avatarUrl'] as String?,
         joinedAt:
             DateTime.tryParse((m['joinedAt'] as String?) ?? '') ??
             DateTime.now(),
