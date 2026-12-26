@@ -1,11 +1,10 @@
 import { z } from 'zod';
 
 export const sessionFeelingEnum = z.enum([
-  'ENERGIZED',
-  'FOCUSED',
-  'NEUTRAL',
-  'TIRED',
-  'DISTRACTED',
+  'DIFFICULT',
+  'OKAY',
+  'GOOD',
+  'EXCELLENT',
 ]);
 
 export const startSessionSchema = z.object({
@@ -16,16 +15,12 @@ export const endSessionSchema = z.object({
   actualDurationMinutes: z.number().int().min(1, 'Duration must be at least 1 minute'),
   completedAt: z.string().datetime().optional(),
   feeling: sessionFeelingEnum.optional(),
-  rating: z.number().int().min(1).max(5).optional(),
   notes: z.string().max(1000).optional(),
-  distractionsLevel: z.number().int().min(1).max(5).optional(),
 });
 
 export const reflectSessionSchema = z.object({
-  feeling: sessionFeelingEnum.default('FOCUSED'),
-  rating: z.number().int().min(1).max(5).default(4),
+  feeling: sessionFeelingEnum.default('GOOD'),
   notes: z.string().max(1000).optional(),
-  distractionsLevel: z.number().int().min(1).max(5).default(1),
 });
 
 export const skipSessionSchema = z.object({
@@ -33,8 +28,8 @@ export const skipSessionSchema = z.object({
 });
 
 export const listSessionsQuerySchema = z.object({
-  journeyId: z.string().uuid().optional(),
-  status: z.enum(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'MISSED', 'SKIPPED']).optional(),
+  journeyId: z.string().min(1).optional(),
+  status: z.enum(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'MISSED', 'CANCELLED']).optional(),
   from: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   to: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   limit: z.string().optional().transform((v) => (v ? parseInt(v, 10) : 20)),

@@ -9,7 +9,8 @@ export class UsersService {
       select: {
         id: true,
         email: true,
-        fullName: true,
+        name: true,
+        firstName: true,
         avatarUrl: true,
         timezone: true,
         authProvider: true,
@@ -22,28 +23,41 @@ export class UsersService {
       throw new NotFoundError('User not found');
     }
 
-    return user;
+    return {
+      ...user,
+      fullName: user.name,
+    };
   }
 
   async updateProfile(userId: string, input: UpdateProfileInput) {
+    const nameUpdate = input.fullName?.trim();
     const user = await prisma.user.update({
       where: { id: userId },
       data: {
-        ...(input.fullName !== undefined ? { fullName: input.fullName } : {}),
+        ...(nameUpdate
+          ? {
+              name: nameUpdate,
+              firstName: nameUpdate.split(/\s+/)[0] || nameUpdate,
+            }
+          : {}),
         ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
         ...(input.avatarUrl !== undefined ? { avatarUrl: input.avatarUrl } : {}),
       },
       select: {
         id: true,
         email: true,
-        fullName: true,
+        name: true,
+        firstName: true,
         avatarUrl: true,
         timezone: true,
         updatedAt: true,
       },
     });
 
-    return user;
+    return {
+      ...user,
+      fullName: user.name,
+    };
   }
 
   async updateTimezone(userId: string, input: UpdateTimezoneInput) {

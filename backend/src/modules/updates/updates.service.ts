@@ -12,32 +12,29 @@ export class UpdatesService {
       throw new NotFoundError('Journey not found');
     }
 
+    const title = (input.milestoneTitle || input.content).slice(0, 120);
     const update = await prisma.journeyUpdate.create({
       data: {
         journeyId: input.journeyId,
         userId,
+        title,
         content: input.content,
-        milestoneTitle: input.milestoneTitle,
       },
     });
 
-    // If journey has a group, post to feed
     if (journey.groupId) {
       const user = await prisma.user.findUnique({
         where: { id: userId },
-        select: { fullName: true },
+        select: { name: true, firstName: true },
       });
 
       await prisma.feedActivity.create({
         data: {
           groupId: journey.groupId,
           userId,
-          journeyId: journey.id,
-          activityType: input.milestoneTitle ? 'MILESTONE_REACHED' : 'NOTE_SHARED',
-          title: input.milestoneTitle
-            ? `${user?.fullName || 'A member'} reached a milestone!`
-            : `${user?.fullName || 'A member'} shared an update`,
-          content: input.content,
+          type: 'PROGRESS_SHARED',
+          message: `${user?.firstName || user?.name || 'A member'} shared progress on their journey.`,
+          detailText: input.content,
         },
       });
     }

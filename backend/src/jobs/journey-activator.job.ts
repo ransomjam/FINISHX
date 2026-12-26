@@ -16,17 +16,15 @@ export async function runJourneyActivator(): Promise<number> {
 
   for (const journey of scheduledJourneys) {
     try {
-      // Check if user already has an active journey
       const existingActive = await prisma.journey.findFirst({
         where: {
           userId: journey.userId,
-          status: 'ACTIVE',
+          status: { in: ['ACTIVE', 'PAUSED'] },
           id: { not: journey.id },
         },
       });
 
       if (existingActive) {
-        // Keep in queue/scheduled until active finishes
         continue;
       }
 
@@ -35,11 +33,15 @@ export async function runJourneyActivator(): Promise<number> {
         data: { status: 'ACTIVE' },
       });
 
-      await groupsService.autoAssignGroup(journey.userId, journey.id, journey.category);
+      await groupsService.autoAssignGroup(
+        journey.userId,
+        journey.id,
+        journey.category
+      );
       await commitmentsService.generateSessionsForJourney(journey.id);
 
       activatedCount++;
-      logger.info(`Activated scheduled journey: ${journey.id} ("${journey.title}")`);
+      logger.info(`Activated scheduled journey: ${journey.id} ("${journey.name}")`);
     } catch (err) {
       logger.error(`Failed to activate scheduled journey ${journey.id}:`, err);
     }

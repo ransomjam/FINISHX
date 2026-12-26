@@ -4,20 +4,20 @@ import { fcmService } from '../integrations/firebase/fcm.service';
 
 export async function runReminderNotifications(): Promise<number> {
   const now = new Date();
-  const windowStart = new Date(now.getTime() + 10 * 60 * 1000); // 10 minutes ahead
-  const windowEnd = new Date(now.getTime() + 25 * 60 * 1000);   // 25 minutes ahead
+  const windowStart = new Date(now.getTime() + 10 * 60 * 1000);
+  const windowEnd = new Date(now.getTime() + 25 * 60 * 1000);
 
-  // Find sessions scheduled within window
   const sessions = await prisma.session.findMany({
     where: {
       status: 'SCHEDULED',
-      scheduledAt: {
+      scheduledDate: {
         gte: windowStart,
         lte: windowEnd,
       },
+      journey: { status: 'ACTIVE' },
     },
     include: {
-      journey: { select: { title: true } },
+      journey: { select: { name: true } },
       user: {
         include: {
           devices: true,
@@ -30,35 +30,30 @@ export async function runReminderNotifications(): Promise<number> {
 
   for (const session of sessions) {
     try {
-      // Check if a reminder was already created
+      const actionRoute = `/focus?sessionId=${session.id}`;
       const existingNotification = await prisma.notification.findFirst({
         where: {
           userId: session.userId,
           title: 'Upcoming Focus Session',
-          data: {
-            path: ['sessionId'],
-            equals: session.id,
-          },
+          actionRoute,
         },
       });
 
       if (existingNotification) continue;
 
       const title = 'Upcoming Focus Session';
-      const body = `Your ${session.targetDurationMinutes}m focus session for "${session.journey.title}" starts in 15 minutes. Prepare your focus space!`;
+      const body = `Your ${session.plannedDurationMinutes}m focus session for "${session.journey.name}" starts soon. Prepare your focus space!`;
 
-      // Create notification record
       await prisma.notification.create({
         data: {
           userId: session.userId,
           title,
           body,
-          data: { sessionId: session.id, journeyId: session.journeyId },
+          actionRoute,
         },
       });
 
-      // Send push notifications to user's registered devices
-      const tokens = session.user.devices.map((d) => d.token);
+      const tokens = session.user.devices.map((d) => d.deviceToken);
       if (tokens.length > 0) {
         await fcmService.sendPushNotification(tokens, title, body, {
           sessionId: session.id,
@@ -72,6 +67,8 @@ export async function runReminderNotifications(): Promise<number> {
     }
   }
 
-  logger.info(`Reminder job sent notifications for ${sentCount} upcoming sessions`);
+  logger.info(
+    `Reminder job sent notifications for ${sentCount} upcoming sessions`
+  );
   return sentCount;
 }

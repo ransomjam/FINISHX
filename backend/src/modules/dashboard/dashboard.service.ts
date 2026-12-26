@@ -6,21 +6,21 @@ export class DashboardService {
       where: { id: userId },
       select: {
         id: true,
-        fullName: true,
+        name: true,
+        firstName: true,
         email: true,
         avatarUrl: true,
         timezone: true,
       },
     });
 
-    // 1. Fetch active journey
     const activeJourney = await prisma.journey.findFirst({
       where: {
         userId,
         status: { in: ['ACTIVE', 'PAUSED'] },
       },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: { days: true },
         },
         group: {
@@ -28,7 +28,14 @@ export class DashboardService {
             members: {
               take: 5,
               include: {
-                user: { select: { id: true, fullName: true, avatarUrl: true } },
+                user: {
+                  select: {
+                    id: true,
+                    name: true,
+                    firstName: true,
+                    avatarUrl: true,
+                  },
+                },
               },
             },
             _count: { select: { members: true } },
@@ -38,23 +45,41 @@ export class DashboardService {
     });
 
     let nextSession = null;
-    let thisWeek = { completed: 0, target: 0 };
-    let consistency = { percentage: 0, label: 'Last 4 weeks' };
+    const thisWeek = { completed: 0, target: 0 };
+    const consistency = { percentage: 0, label: 'Last 4 weeks' };
     let checkInDue = false;
+    let completedSessions = 0;
+    let totalSessions = 0;
+    let progressPercentage = 0;
 
     if (activeJourney) {
-      // Find next session (either currently IN_PROGRESS, or next SCHEDULED)
+      const [completedCount, totalCount] = await Promise.all([
+        prisma.session.count({
+          where: { journeyId: activeJourney.id, status: 'COMPLETED' },
+        }),
+        prisma.session.count({
+          where: { journeyId: activeJourney.id },
+        }),
+      ]);
+
+      completedSessions = completedCount;
+      totalSessions = totalCount;
+      progressPercentage =
+        totalSessions > 0
+          ? Math.round((completedSessions / totalSessions) * 100)
+          : 0;
+
       const session = await prisma.session.findFirst({
         where: {
           journeyId: activeJourney.id,
           status: { in: ['IN_PROGRESS', 'SCHEDULED'] },
-          scheduledAt: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+          scheduledDate: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
         },
-        orderBy: { scheduledAt: 'asc' },
+        orderBy: { scheduledDate: 'asc' },
       });
 
       if (session) {
-        const diffMs = new Date(session.scheduledAt).getTime() - Date.now();
+        const diffMs = new Date(session.scheduledDate).getTime() - Date.now();
         const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
         const diffMins = Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60));
 
@@ -71,19 +96,19 @@ export class DashboardService {
 
         nextSession = {
           id: session.id,
-          title: session.title,
-          scheduledAt: session.scheduledAt,
-          targetDurationMinutes: session.targetDurationMinutes,
+          title: `${activeJourney.name} Session`,
+          scheduledDate: session.scheduledDate,
+          plannedDurationMinutes: session.plannedDurationMinutes,
           status: session.status,
           countdown,
         };
       }
 
-      // Calculate This Week's completed sessions
       const now = new Date();
       const day = now.getDay();
-      const diff = now.getDate() - day + (day === 0 ? -6 : 1); // Monday
-      const weekStart = new Date(now.setDate(diff));
+      const diff = now.getDate() - day + (day === 0 ? -6 : 1);
+      const weekStart = new Date(now);
+      weekStart.setDate(diff);
       weekStart.setHours(0, 0, 0, 0);
 
       const weekEnd = new Date(weekStart);
@@ -93,36 +118,35 @@ export class DashboardService {
         where: {
           journeyId: activeJourney.id,
           status: 'COMPLETED',
-          completedAt: { gte: weekStart, lt: weekEnd },
+          endedAt: { gte: weekStart, lt: weekEnd },
         },
       });
 
-      const targetPerWeek = activeJourney.commitmentSchedule?.days.length || 3;
-      thisWeek = {
-        completed: completedThisWeek,
-        target: targetPerWeek,
-      };
+      thisWeek.completed = completedThisWeek;
+      thisWeek.target = activeJourney.schedule?.days.length || 3;
 
-      // Calculate last 4 weeks consistency
       const fourWeeksAgo = new Date();
       fourWeeksAgo.setDate(fourWeeksAgo.getDate() - 28);
 
       const sessionsLast4Weeks = await prisma.session.findMany({
         where: {
           journeyId: activeJourney.id,
-          scheduledAt: { gte: fourWeeksAgo },
+          scheduledDate: { gte: fourWeeksAgo },
         },
         select: { status: true },
       });
 
       if (sessionsLast4Weeks.length > 0) {
-        const completed4Weeks = sessionsLast4Weeks.filter((s) => s.status === 'COMPLETED').length;
-        consistency.percentage = Math.round((completed4Weeks / sessionsLast4Weeks.length) * 100);
+        const completed4Weeks = sessionsLast4Weeks.filter(
+          (s) => s.status === 'COMPLETED'
+        ).length;
+        consistency.percentage = Math.round(
+          (completed4Weeks / sessionsLast4Weeks.length) * 100
+        );
       } else {
-        consistency.percentage = activeJourney.progressPercentage || 100;
+        consistency.percentage = progressPercentage;
       }
 
-      // Check if weekly reflection is due (e.g. today is Sunday or reflection not done for this week)
       const reflectionThisWeek = await prisma.weeklyReflection.findFirst({
         where: {
           journeyId: activeJourney.id,
@@ -130,25 +154,26 @@ export class DashboardService {
         },
       });
 
-      checkInDue = !reflectionThisWeek && now.getDay() === 0; // Sunday
+      checkInDue = !reflectionThisWeek && new Date().getDay() === 0;
     }
 
     return {
-      user,
+      user: user ? { ...user, fullName: user.name } : null,
       activeJourney: activeJourney
         ? {
             id: activeJourney.id,
-            title: activeJourney.title,
+            name: activeJourney.name,
+            title: activeJourney.name,
             category: activeJourney.category,
-            resourceTitle: activeJourney.resourceTitle,
+            resourceName: activeJourney.resourceName,
             resourceType: activeJourney.resourceType,
             startDate: activeJourney.startDate,
-            targetDate: activeJourney.targetDate,
+            targetCompletionDate: activeJourney.targetCompletionDate,
             status: activeJourney.status,
-            progressPercentage: activeJourney.progressPercentage,
-            completedSessions: activeJourney.completedSessions,
-            totalSessions: activeJourney.totalSessions,
-            commitmentSchedule: activeJourney.commitmentSchedule,
+            progressPercentage,
+            completedSessions,
+            totalSessions,
+            schedule: activeJourney.schedule,
           }
         : null,
       nextSession,
@@ -159,12 +184,13 @@ export class DashboardService {
             id: activeJourney.group.id,
             name: activeJourney.group.name,
             category: activeJourney.group.category,
-            leagueTier: activeJourney.group.leagueTier,
-            groupHealth: activeJourney.group.groupHealth,
+            league: activeJourney.group.league,
+            healthScore: activeJourney.group.healthScore,
             memberCount: activeJourney.group._count.members,
             members: activeJourney.group.members.map((m) => ({
               id: m.user.id,
-              fullName: m.user.fullName,
+              name: m.user.name,
+              firstName: m.user.firstName,
               avatarUrl: m.user.avatarUrl,
             })),
           }

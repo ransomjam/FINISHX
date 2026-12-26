@@ -9,12 +9,40 @@ import { commitmentsService } from '../commitments/commitments.service';
 import { groupsService } from '../groups/groups.service';
 import {
   CreateJourneyInput,
-  UpdateJourneyInput,
   SignCommitmentInput,
   PauseJourneyInput,
   ExtendJourneyInput,
   CompleteJourneyInput,
 } from './journeys.schema';
+
+function parseDaySchedule(
+  d: NonNullable<CreateJourneyInput['schedule']>['days'][number],
+  defaultDuration: number
+) {
+  const weekday = d.weekday ?? d.dayOfWeek ?? 1;
+  let startHour = d.startHour ?? 18;
+  let startMinute = d.startMinute ?? 0;
+
+  if (d.startTime) {
+    const [h, m] = d.startTime.split(':').map(Number);
+    if (!Number.isNaN(h)) startHour = h;
+    if (!Number.isNaN(m)) startMinute = m;
+  }
+
+  const durationMinutes = d.durationMinutes || defaultDuration || 60;
+  const totalEndMinutes = startHour * 60 + startMinute + durationMinutes;
+  const endHour = d.endHour ?? Math.min(23, Math.floor(totalEndMinutes / 60));
+  const endMinute = d.endMinute ?? totalEndMinutes % 60;
+
+  return {
+    weekday,
+    startHour,
+    startMinute,
+    endHour,
+    endMinute,
+    durationMinutes,
+  };
+}
 
 export class JourneysService {
   async createJourney(userId: string, input: CreateJourneyInput) {
@@ -27,10 +55,19 @@ export class JourneysService {
 
     const isStartingImmediately = !input.forceQueue && !existingActive;
 
-    const startDate = new Date(input.startDate);
-    const targetDate = new Date(input.targetDate);
+    const journeyName = (input.name ?? input.title ?? '').trim();
+    if (journeyName.length < 3) {
+      throw new BadRequestError('Journey name must be at least 3 characters');
+    }
 
-    if (targetDate <= startDate) {
+    const startDate = new Date(input.startDate);
+    const targetRaw = input.targetCompletionDate ?? input.targetDate;
+    if (!targetRaw) {
+      throw new BadRequestError('Target completion date is required');
+    }
+    const targetCompletionDate = new Date(targetRaw);
+
+    if (targetCompletionDate <= startDate) {
       throw new BadRequestError('Target date must be strictly after the start date');
     }
 
@@ -41,9 +78,7 @@ export class JourneysService {
       initialStatus = startDate <= now ? 'ACTIVE' : 'SCHEDULED';
     } else if (!input.forceQueue && existingActive) {
       throw new ConflictError(
-        'You already have an active journey ("' +
-          existingActive.title +
-          '"). Under FinishX philosophy (One Journey. Full Focus), you must finish or cancel it first, or add this journey to your queue.'
+        `You already have an active journey ("${existingActive.name}"). Under FinishX philosophy (One Journey. Full Focus), you must finish or cancel it first, or add this journey to your queue.`
       );
     }
 
@@ -51,45 +86,44 @@ export class JourneysService {
       const created = await tx.journey.create({
         data: {
           userId,
-          title: input.title,
-          description: input.description,
+          name: journeyName,
           category: input.category,
-          resourceTitle: input.resourceTitle,
+          resourceName: input.resourceName ?? input.resourceTitle,
           resourceType: input.resourceType,
-          resourceUrl: input.resourceUrl,
+          resourceUrl: input.resourceUrl || null,
           startDate,
-          targetDate,
+          targetCompletionDate,
+          originalTargetDate: targetCompletionDate,
           status: initialStatus,
         },
       });
 
       if (input.schedule) {
-        const weeklyMinutes = input.schedule.days.reduce(
-          (acc, d) => acc + (d.durationMinutes || input.schedule!.sessionDurationMinutes),
-          0
-        );
-
+        const defaultDur = input.schedule.sessionDurationMinutes || 60;
         await tx.commitmentSchedule.create({
           data: {
             journeyId: created.id,
-            sessionDurationMinutes: input.schedule.sessionDurationMinutes,
-            weeklyCommitmentMinutes: weeklyMinutes,
-            preferredTime: input.schedule.preferredTime,
             days: {
-              create: input.schedule.days.map((d) => ({
-                dayOfWeek: d.dayOfWeek,
-                startTime: d.startTime,
-                durationMinutes: d.durationMinutes || input.schedule!.sessionDurationMinutes,
-              })),
+              create: input.schedule.days.map((d) =>
+                parseDaySchedule(d, defaultDur)
+              ),
             },
           },
         });
       }
 
+      await tx.journeyHistory.create({
+        data: {
+          journeyId: created.id,
+          userId,
+          event: 'JOURNEY_CREATED',
+          metadata: { status: initialStatus },
+        },
+      });
+
       return created;
     });
 
-    // If active or scheduled, assign group and generate sessions
     if (initialStatus === 'ACTIVE' || initialStatus === 'SCHEDULED') {
       await groupsService.autoAssignGroup(userId, journey.id, journey.category);
       if (input.schedule) {
@@ -97,7 +131,9 @@ export class JourneysService {
       }
     }
 
-    logger.info(`Created journey ${journey.id} with status ${initialStatus} for user ${userId}`);
+    logger.info(
+      `Created journey ${journey.id} with status ${initialStatus} for user ${userId}`
+    );
 
     return this.getJourneyById(journey.id, userId);
   }
@@ -109,7 +145,7 @@ export class JourneysService {
         status: { in: ['ACTIVE', 'PAUSED'] },
       },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: { days: true },
         },
         group: {
@@ -117,7 +153,7 @@ export class JourneysService {
             members: {
               take: 5,
               include: {
-                user: { select: { id: true, fullName: true, avatarUrl: true } },
+                user: { select: { id: true, name: true, firstName: true, avatarUrl: true } },
               },
             },
             _count: { select: { members: true } },
@@ -126,9 +162,9 @@ export class JourneysService {
         sessions: {
           where: {
             status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
-            scheduledAt: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+            scheduledDate: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
           },
-          orderBy: { scheduledAt: 'asc' },
+          orderBy: { scheduledDate: 'asc' },
           take: 3,
         },
       },
@@ -138,14 +174,17 @@ export class JourneysService {
       return null;
     }
 
-    // Calculate dynamic stats
     const totalDays = Math.ceil(
-      (new Date(journey.targetDate).getTime() - new Date(journey.startDate).getTime()) /
+      (new Date(journey.targetCompletionDate).getTime() -
+        new Date(journey.startDate).getTime()) /
         (1000 * 60 * 60 * 24)
     );
     const daysPassed = Math.max(
       0,
-      Math.ceil((Date.now() - new Date(journey.startDate).getTime()) / (1000 * 60 * 60 * 24))
+      Math.ceil(
+        (Date.now() - new Date(journey.startDate).getTime()) /
+          (1000 * 60 * 60 * 24)
+      )
     );
     const daysRemaining = Math.max(0, totalDays - daysPassed);
 
@@ -177,7 +216,7 @@ export class JourneysService {
     const journey = await prisma.journey.findFirst({
       where: { id: journeyId, userId },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: { days: true },
         },
         group: true,
@@ -186,7 +225,7 @@ export class JourneysService {
           take: 10,
         },
         sessions: {
-          orderBy: { scheduledAt: 'desc' },
+          orderBy: { scheduledDate: 'desc' },
           take: 10,
         },
       },
@@ -206,7 +245,7 @@ export class JourneysService {
         status: 'QUEUED',
       },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: { days: true },
         },
       },
@@ -214,7 +253,11 @@ export class JourneysService {
     });
   }
 
-  async signCommitment(journeyId: string, userId: string, input: SignCommitmentInput) {
+  async signCommitment(
+    journeyId: string,
+    userId: string,
+    input: SignCommitmentInput
+  ) {
     const journey = await prisma.journey.findFirst({
       where: { id: journeyId, userId },
     });
@@ -223,12 +266,22 @@ export class JourneysService {
       throw new NotFoundError('Journey not found');
     }
 
-    const updated = await prisma.journey.update({
+    await prisma.journey.update({
       where: { id: journeyId },
       data: {
         commitmentSignedAt: new Date(),
-        commitmentStatement: input.commitmentStatement,
         status: 'ACTIVE',
+      },
+    });
+
+    await prisma.journeyHistory.create({
+      data: {
+        journeyId,
+        userId,
+        event: 'COMMITMENT_SIGNED',
+        metadata: input.commitmentStatement
+          ? { commitmentStatement: input.commitmentStatement }
+          : undefined,
       },
     });
 
@@ -238,7 +291,11 @@ export class JourneysService {
     return this.getJourneyById(journey.id, userId);
   }
 
-  async pauseJourney(journeyId: string, userId: string, input: PauseJourneyInput) {
+  async pauseJourney(
+    journeyId: string,
+    userId: string,
+    input: PauseJourneyInput
+  ) {
     const journey = await prisma.journey.findFirst({
       where: { id: journeyId, userId, status: 'ACTIVE' },
     });
@@ -247,16 +304,30 @@ export class JourneysService {
       throw new BadRequestError('Only active journeys can be paused');
     }
 
+    const now = new Date();
     await prisma.$transaction([
       prisma.journey.update({
         where: { id: journeyId },
-        data: { status: 'PAUSED' },
+        data: {
+          status: 'PAUSED',
+          pauseReason: input.reason,
+          pausedAt: now,
+        },
       }),
       prisma.journeyPause.create({
         data: {
           journeyId,
+          userId,
           reason: input.reason,
-          notes: input.notes,
+          pausedAt: now,
+        },
+      }),
+      prisma.journeyHistory.create({
+        data: {
+          journeyId,
+          userId,
+          event: 'JOURNEY_PAUSED',
+          metadata: { reason: input.reason, notes: input.notes },
         },
       }),
     ]);
@@ -274,32 +345,47 @@ export class JourneysService {
       throw new BadRequestError('Only paused journeys can be resumed');
     }
 
-    // Close latest pause record
     const latestPause = await prisma.journeyPause.findFirst({
       where: { journeyId, resumedAt: null },
       orderBy: { pausedAt: 'desc' },
     });
 
+    const now = new Date();
     if (latestPause) {
       await prisma.journeyPause.update({
         where: { id: latestPause.id },
-        data: { resumedAt: new Date() },
+        data: { resumedAt: now },
       });
     }
 
     await prisma.journey.update({
       where: { id: journeyId },
-      data: { status: 'ACTIVE' },
+      data: {
+        status: 'ACTIVE',
+        pauseReason: null,
+        pausedAt: null,
+      },
     });
 
-    // Re-generate future sessions from today
+    await prisma.journeyHistory.create({
+      data: {
+        journeyId,
+        userId,
+        event: 'JOURNEY_RESUMED',
+      },
+    });
+
     await commitmentsService.generateSessionsForJourney(journeyId);
 
     logger.info(`Journey resumed: ${journeyId}`);
     return this.getJourneyById(journeyId, userId);
   }
 
-  async extendJourney(journeyId: string, userId: string, input: ExtendJourneyInput) {
+  async extendJourney(
+    journeyId: string,
+    userId: string,
+    input: ExtendJourneyInput
+  ) {
     const journey = await prisma.journey.findFirst({
       where: { id: journeyId, userId, status: { in: ['ACTIVE', 'PAUSED'] } },
     });
@@ -309,13 +395,28 @@ export class JourneysService {
     }
 
     const newTargetDate = new Date(input.newTargetDate);
-    if (newTargetDate <= journey.targetDate) {
-      throw new BadRequestError('New target date must be later than current target date');
+    if (newTargetDate <= journey.targetCompletionDate) {
+      throw new BadRequestError(
+        'New target date must be later than current target date'
+      );
     }
 
     await prisma.journey.update({
       where: { id: journeyId },
-      data: { targetDate: newTargetDate },
+      data: { targetCompletionDate: newTargetDate },
+    });
+
+    await prisma.journeyHistory.create({
+      data: {
+        journeyId,
+        userId,
+        event: 'JOURNEY_EXTENDED',
+        metadata: {
+          previousTargetDate: journey.targetCompletionDate.toISOString(),
+          newTargetDate: newTargetDate.toISOString(),
+          reason: input.reason,
+        },
+      },
     });
 
     await commitmentsService.generateSessionsForJourney(journeyId);
@@ -323,13 +424,19 @@ export class JourneysService {
     return this.getJourneyById(journeyId, userId);
   }
 
-  async completeJourney(journeyId: string, userId: string, input: CompleteJourneyInput) {
+  async completeJourney(
+    journeyId: string,
+    userId: string,
+    input: CompleteJourneyInput
+  ) {
     const journey = await prisma.journey.findFirst({
       where: { id: journeyId, userId, status: { in: ['ACTIVE', 'PAUSED'] } },
     });
 
     if (!journey) {
-      throw new BadRequestError('Only active or paused journeys can be marked as completed');
+      throw new BadRequestError(
+        'Only active or paused journeys can be marked as completed'
+      );
     }
 
     const completedSessions = await prisma.session.count({
@@ -342,7 +449,8 @@ export class JourneysService {
     const consistencyRate =
       totalSessions > 0 ? (completedSessions / totalSessions) * 100 : 100;
     const durationDays = Math.ceil(
-      (Date.now() - new Date(journey.startDate).getTime()) / (1000 * 60 * 60 * 24)
+      (Date.now() - new Date(journey.startDate).getTime()) /
+        (1000 * 60 * 60 * 24)
     );
 
     const result = await prisma.$transaction(async (tx) => {
@@ -351,27 +459,27 @@ export class JourneysService {
         data: {
           status: 'COMPLETED',
           completedAt: new Date(),
-          progressPercentage: 100,
+          completionOutcome: input.outcome ?? 'YES',
+          proudAccomplishment:
+            input.proudAccomplishment ?? input.reflectionNotes,
+          biggestLesson: input.biggestLesson,
         },
       });
 
-      // Archive to JourneyHistory
       await tx.journeyHistory.create({
         data: {
           journeyId,
           userId,
-          title: journey.title,
-          category: journey.category,
-          resourceTitle: journey.resourceTitle,
-          durationDays,
-          sessionsCompleted: completedSessions,
-          consistencyRate,
-          outcome: 'COMPLETED_SUCCESSFULLY',
-          reflectionNotes: input.reflectionNotes,
+          event: 'JOURNEY_COMPLETED',
+          metadata: {
+            durationDays,
+            sessionsCompleted: completedSessions,
+            consistencyRate: Math.round(consistencyRate),
+            outcome: input.outcome ?? 'YES',
+          },
         },
       });
 
-      // Check if queue has a pending journey
       const nextQueued = await tx.journey.findFirst({
         where: { userId, status: 'QUEUED' },
         orderBy: { createdAt: 'asc' },
@@ -393,9 +501,13 @@ export class JourneysService {
     };
   }
 
-  async cancelJourney(journeyId: string, userId: string) {
+  async cancelJourney(journeyId: string, userId: string, reason?: string) {
     const journey = await prisma.journey.findFirst({
-      where: { id: journeyId, userId, status: { in: ['ACTIVE', 'PAUSED', 'QUEUED'] } },
+      where: {
+        id: journeyId,
+        userId,
+        status: { in: ['ACTIVE', 'PAUSED', 'QUEUED', 'SCHEDULED'] },
+      },
     });
 
     if (!journey) {
@@ -404,24 +516,19 @@ export class JourneysService {
 
     const updated = await prisma.journey.update({
       where: { id: journeyId },
-      data: { status: 'CANCELLED' },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: new Date(),
+        cancelReason: reason,
+      },
     });
 
     await prisma.journeyHistory.create({
       data: {
         journeyId,
         userId,
-        title: journey.title,
-        category: journey.category,
-        resourceTitle: journey.resourceTitle,
-        durationDays: Math.ceil(
-          (Date.now() - new Date(journey.startDate).getTime()) / (1000 * 60 * 60 * 24)
-        ),
-        sessionsCompleted: await prisma.session.count({
-          where: { journeyId, status: 'COMPLETED' },
-        }),
-        consistencyRate: 0,
-        outcome: 'ABANDONED',
+        event: 'JOURNEY_CANCELLED',
+        metadata: { reason },
       },
     });
 

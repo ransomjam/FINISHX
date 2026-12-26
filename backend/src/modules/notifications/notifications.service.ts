@@ -23,24 +23,21 @@ export class NotificationsService {
 
     return prisma.notification.update({
       where: { id: notificationId },
-      data: { isRead: true },
+      data: { isRead: true, readAt: new Date() },
     });
   }
 
   async registerDevice(userId: string, input: RegisterDeviceInput) {
     const device = await prisma.device.upsert({
-      where: { token: input.token },
+      where: { deviceToken: input.token },
       update: {
         userId,
         platform: input.platform,
-        appVersion: input.appVersion,
-        lastActiveAt: new Date(),
       },
       create: {
         userId,
-        token: input.token,
+        deviceToken: input.token,
         platform: input.platform,
-        appVersion: input.appVersion,
       },
     });
 

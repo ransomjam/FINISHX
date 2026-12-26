@@ -1,11 +1,10 @@
 import { z } from 'zod';
 
 export const reactionTypeEnum = z.enum([
-  'THUMBS_UP',
+  'APPLAUSE',
   'FIRE',
-  'APPLAUD',
-  'CELEBRATE',
-  'HEART',
+  'STRENGTH',
+  'CELEBRATION',
 ]);
 
 export const addReactionSchema = z.object({

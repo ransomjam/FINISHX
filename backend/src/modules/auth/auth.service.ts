@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import argon2 from 'argon2';
 import jwt from 'jsonwebtoken';
 import { OAuth2Client } from 'google-auth-library';
@@ -22,19 +23,30 @@ const googleClient = new OAuth2Client();
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
-  expiresIn: number; // in seconds
+  expiresIn: number;
   tokenType: string;
 }
 
 export interface UserSummary {
   id: string;
   email: string;
+  name: string;
+  firstName: string;
   fullName: string;
   avatarUrl: string | null;
   timezone: string;
   hasActiveJourney: boolean;
   activeJourneyId?: string | null;
   createdAt: Date;
+}
+
+function hashToken(raw: string): string {
+  return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+function extractFirstName(fullName: string): string {
+  const trimmed = fullName.trim();
+  return trimmed.split(/\s+/)[0] || trimmed || 'Finisher';
 }
 
 export class AuthService {
@@ -54,9 +66,32 @@ export class AuthService {
     return {
       accessToken,
       refreshToken,
-      expiresIn: 15 * 60, // 15 minutes in seconds
+      expiresIn: 15 * 60,
       tokenType: 'Bearer',
     };
+  }
+
+  private async issueTokenPair(userId: string, email: string): Promise<AuthTokens> {
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 30);
+
+    const tempHash = hashToken(`${userId}:${Date.now()}:${crypto.randomUUID()}`);
+    const record = await prisma.refreshToken.create({
+      data: {
+        userId,
+        tokenHash: tempHash,
+        expiresAt,
+      },
+    });
+
+    const tokens = this.generateTokens(userId, email, record.id);
+
+    await prisma.refreshToken.update({
+      where: { id: record.id },
+      data: { tokenHash: hashToken(tokens.refreshToken) },
+    });
+
+    return tokens;
   }
 
   async register(input: RegisterInput): Promise<{ user: UserSummary; tokens: AuthTokens }> {
@@ -69,47 +104,34 @@ export class AuthService {
     }
 
     const hashedPassword = await argon2.hash(input.password);
+    const fullName = input.fullName.trim();
+    const firstName = extractFirstName(fullName);
 
     const user = await prisma.user.create({
       data: {
         email: input.email,
         passwordHash: hashedPassword,
-        fullName: input.fullName,
+        name: fullName,
+        firstName,
         timezone: input.timezone || 'UTC',
-        authProvider: 'LOCAL',
+        authProvider: 'EMAIL',
       },
     });
 
-    // Create a refresh token record
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 30); // 30 days
-
-    const refreshTokenRecord = await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        token: 'pending',
-        expiresAt,
-      },
-    });
-
-    const tokens = this.generateTokens(user.id, user.email, refreshTokenRecord.id);
-
-    // Update with actual hashed or raw token for lookup
-    await prisma.refreshToken.update({
-      where: { id: refreshTokenRecord.id },
-      data: { token: tokens.refreshToken },
-    });
-
+    const tokens = await this.issueTokenPair(user.id, user.email);
     logger.info(`User registered successfully: ${user.id}`);
 
     return {
       user: {
         id: user.id,
         email: user.email,
-        fullName: user.fullName,
+        name: user.name,
+        firstName: user.firstName,
+        fullName: user.name,
         avatarUrl: user.avatarUrl,
         timezone: user.timezone,
         hasActiveJourney: false,
+        activeJourneyId: null,
         createdAt: user.createdAt,
       },
       tokens,
@@ -137,24 +159,7 @@ export class AuthService {
       throw new UnauthorizedError('Invalid email or password');
     }
 
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 30);
-
-    const refreshTokenRecord = await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        token: 'pending',
-        expiresAt,
-      },
-    });
-
-    const tokens = this.generateTokens(user.id, user.email, refreshTokenRecord.id);
-
-    await prisma.refreshToken.update({
-      where: { id: refreshTokenRecord.id },
-      data: { token: tokens.refreshToken },
-    });
-
+    const tokens = await this.issueTokenPair(user.id, user.email);
     logger.info(`User logged in: ${user.id}`);
 
     const activeJourney = user.journeys[0];
@@ -163,7 +168,9 @@ export class AuthService {
       user: {
         id: user.id,
         email: user.email,
-        fullName: user.fullName,
+        name: user.name,
+        firstName: user.firstName,
+        fullName: user.name,
         avatarUrl: user.avatarUrl,
         timezone: user.timezone,
         hasActiveJourney: !!activeJourney,
@@ -186,13 +193,18 @@ export class AuthService {
         include: { user: true },
       });
 
-      if (!tokenRecord || tokenRecord.isRevoked || tokenRecord.expiresAt < new Date()) {
-        // If token reuse detected or invalid, revoke all tokens for this user for security
-        if (tokenRecord?.isRevoked) {
+      const now = new Date();
+      if (
+        !tokenRecord ||
+        tokenRecord.revokedAt !== null ||
+        tokenRecord.expiresAt < now ||
+        tokenRecord.tokenHash !== hashToken(input.refreshToken)
+      ) {
+        if (tokenRecord?.revokedAt !== null && tokenRecord) {
           logger.warn(`Revoked refresh token reuse detected for user: ${tokenRecord.userId}`);
           await prisma.refreshToken.updateMany({
-            where: { userId: tokenRecord.userId },
-            data: { isRevoked: true },
+            where: { userId: tokenRecord.userId, revokedAt: null },
+            data: { revokedAt: now },
           });
         }
         throw new UnauthorizedError('Invalid or expired refresh token');
@@ -201,29 +213,10 @@ export class AuthService {
       // Revoke current token (rotation)
       await prisma.refreshToken.update({
         where: { id: tokenRecord.id },
-        data: { isRevoked: true },
+        data: { revokedAt: now },
       });
 
-      // Issue new token
-      const expiresAt = new Date();
-      expiresAt.setDate(expiresAt.getDate() + 30);
-
-      const newRecord = await prisma.refreshToken.create({
-        data: {
-          userId: tokenRecord.userId,
-          token: 'pending',
-          expiresAt,
-        },
-      });
-
-      const tokens = this.generateTokens(tokenRecord.userId, tokenRecord.user.email, newRecord.id);
-
-      await prisma.refreshToken.update({
-        where: { id: newRecord.id },
-        data: { token: tokens.refreshToken },
-      });
-
-      return tokens;
+      return this.issueTokenPair(tokenRecord.userId, tokenRecord.user.email);
     } catch (err: any) {
       if (err instanceof UnauthorizedError) throw err;
       throw new UnauthorizedError('Invalid or expired refresh token');
@@ -231,21 +224,21 @@ export class AuthService {
   }
 
   async logout(userId: string, refreshToken?: string): Promise<void> {
+    const now = new Date();
     if (refreshToken) {
       try {
         const payload = jwt.verify(refreshToken, config.JWT_REFRESH_SECRET) as { tokenId: string };
         await prisma.refreshToken.updateMany({
-          where: { id: payload.tokenId, userId },
-          data: { isRevoked: true },
+          where: { id: payload.tokenId, userId, revokedAt: null },
+          data: { revokedAt: now },
         });
       } catch {
         // Best effort
       }
     } else {
-      // Revoke all tokens for user
       await prisma.refreshToken.updateMany({
-        where: { userId },
-        data: { isRevoked: true },
+        where: { userId, revokedAt: null },
+        data: { revokedAt: now },
       });
     }
     logger.info(`User logged out: ${userId}`);
@@ -253,8 +246,7 @@ export class AuthService {
 
   async googleAuth(input: GoogleAuthInput): Promise<{ user: UserSummary; tokens: AuthTokens }> {
     let email: string | undefined;
-    let name: string | undefined;
-    let googleId: string | undefined;
+    let displayName: string | undefined;
     let avatarUrl: string | undefined;
 
     try {
@@ -265,25 +257,20 @@ export class AuthService {
       if (!payload || !payload.email) {
         throw new BadRequestError('Invalid Google token: missing email');
       }
-      email = payload.email;
-      name = payload.name || payload.email.split('@')[0];
-      googleId = payload.sub;
+      email = payload.email.toLowerCase();
+      displayName = payload.name || payload.email.split('@')[0];
       avatarUrl = payload.picture;
-    } catch (err) {
-      // In development mode or test environments, allow simulated Google auth if token is structured
+    } catch {
       if (config.NODE_ENV !== 'production' && input.idToken.startsWith('mock_')) {
         email = `mock_${input.idToken.replace('mock_', '')}@gmail.com`;
-        name = 'Google User';
-        googleId = `google_${Date.now()}`;
+        displayName = 'Google User';
       } else {
         throw new UnauthorizedError('Invalid Google authentication token');
       }
     }
 
-    let user = await prisma.user.findFirst({
-      where: {
-        OR: [{ email }, { googleId }],
-      },
+    let user = await prisma.user.findUnique({
+      where: { email },
       include: {
         journeys: {
           where: { status: { in: ['ACTIVE', 'PAUSED'] } },
@@ -294,11 +281,12 @@ export class AuthService {
     });
 
     if (!user) {
+      const name = (displayName || 'Google User').trim();
       user = await prisma.user.create({
         data: {
           email,
-          fullName: name || 'Google User',
-          googleId,
+          name,
+          firstName: extractFirstName(name),
           avatarUrl,
           authProvider: 'GOOGLE',
           emailVerified: true,
@@ -311,10 +299,10 @@ export class AuthService {
           },
         },
       });
-    } else if (!user.googleId && googleId) {
+    } else if (avatarUrl && !user.avatarUrl) {
       user = await prisma.user.update({
         where: { id: user.id },
-        data: { googleId, avatarUrl: avatarUrl || user.avatarUrl },
+        data: { avatarUrl },
         include: {
           journeys: {
             where: { status: { in: ['ACTIVE', 'PAUSED'] } },
@@ -325,31 +313,16 @@ export class AuthService {
       });
     }
 
-    const expiresAt = new Date();
-    expiresAt.setDate(expiresAt.getDate() + 30);
-
-    const refreshTokenRecord = await prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        token: 'pending',
-        expiresAt,
-      },
-    });
-
-    const tokens = this.generateTokens(user.id, user.email, refreshTokenRecord.id);
-
-    await prisma.refreshToken.update({
-      where: { id: refreshTokenRecord.id },
-      data: { token: tokens.refreshToken },
-    });
-
+    const tokens = await this.issueTokenPair(user.id, user.email);
     const activeJourney = user.journeys[0];
 
     return {
       user: {
         id: user.id,
         email: user.email,
-        fullName: user.fullName,
+        name: user.name,
+        firstName: user.firstName,
+        fullName: user.name,
         avatarUrl: user.avatarUrl,
         timezone: user.timezone,
         hasActiveJourney: !!activeJourney,
@@ -381,7 +354,9 @@ export class AuthService {
     return {
       id: user.id,
       email: user.email,
-      fullName: user.fullName,
+      name: user.name,
+      firstName: user.firstName,
+      fullName: user.name,
       avatarUrl: user.avatarUrl,
       timezone: user.timezone,
       hasActiveJourney: !!activeJourney,

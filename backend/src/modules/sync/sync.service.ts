@@ -1,6 +1,6 @@
 import { prisma } from '../../database/prisma';
 import { logger } from '../../common/logger';
-import { SyncBatchInput } from './sync.schema';
+import { SyncBatchInput, SyncEventInput } from './sync.schema';
 import { sessionsService } from '../sessions/sessions.service';
 import { journeysService } from '../journeys/journeys.service';
 import { reflectionsService } from '../reflections/reflections.service';
@@ -12,9 +12,13 @@ export class SyncService {
 
     for (const item of input.events) {
       try {
-        // Idempotency check: see if event was already recorded
         const existing = await prisma.syncEvent.findUnique({
-          where: { id: item.id },
+          where: {
+            userId_clientEventId: {
+              userId,
+              clientEventId: item.id,
+            },
+          },
         });
 
         if (existing) {
@@ -22,47 +26,70 @@ export class SyncService {
           continue;
         }
 
-        // Record incoming event
-        await prisma.syncEvent.create({
-          data: {
-            id: item.id,
-            userId,
-            eventType: item.eventType,
-            payload: item.payload,
-            clientTimestamp: new Date(item.clientTimestamp),
-            deviceId: item.deviceId,
-            status: 'RECEIVED',
-          },
-        });
-
-        // Dispatch based on eventType
         await this.handleEvent(userId, item);
 
-        // Mark event as PROCESSED
-        await prisma.syncEvent.update({
-          where: { id: item.id },
-          data: { status: 'PROCESSED' },
+        const entityType =
+          typeof item.payload.entityType === 'string'
+            ? item.payload.entityType
+            : item.eventType.split('.')[0] || 'unknown';
+        const entityId =
+          typeof item.payload.entityId === 'string'
+            ? item.payload.entityId
+            : typeof item.payload.sessionId === 'string'
+              ? item.payload.sessionId
+              : typeof item.payload.journeyId === 'string'
+                ? item.payload.journeyId
+                : item.id;
+
+        await prisma.syncEvent.create({
+          data: {
+            clientEventId: item.id,
+            deviceId: item.deviceId,
+            userId,
+            eventType: item.eventType,
+            entityType,
+            entityId,
+            clientTimestamp: new Date(item.clientTimestamp),
+            payload: item.payload,
+            status: 'PROCESSED',
+          },
         });
 
         processedIds.push(item.id);
       } catch (err: any) {
         logger.error(`Error processing sync event ${item.id} (${item.eventType}):`, err);
-        failedIds.push({ id: item.id, error: err.message || 'Processing failed' });
+        const errorMsg = err?.message || 'Processing failed';
+        failedIds.push({ id: item.id, error: errorMsg });
 
-        // Record failure in SyncEvent
-        await prisma.syncEvent.upsert({
-          where: { id: item.id },
-          update: { status: 'FAILED' },
-          create: {
-            id: item.id,
-            userId,
-            eventType: item.eventType,
-            payload: item.payload,
-            clientTimestamp: new Date(item.clientTimestamp),
-            deviceId: item.deviceId,
-            status: 'FAILED',
-          },
-        }).catch(() => {});
+        await prisma.syncEvent
+          .upsert({
+            where: {
+              userId_clientEventId: {
+                userId,
+                clientEventId: item.id,
+              },
+            },
+            update: { status: 'REJECTED', error: errorMsg },
+            create: {
+              clientEventId: item.id,
+              deviceId: item.deviceId,
+              userId,
+              eventType: item.eventType,
+              entityType:
+                typeof item.payload.entityType === 'string'
+                  ? item.payload.entityType
+                  : 'unknown',
+              entityId:
+                typeof item.payload.entityId === 'string'
+                  ? item.payload.entityId
+                  : item.id,
+              clientTimestamp: new Date(item.clientTimestamp),
+              payload: item.payload,
+              status: 'REJECTED',
+              error: errorMsg,
+            },
+          })
+          .catch(() => {});
       }
     }
 
@@ -76,7 +103,7 @@ export class SyncService {
     };
   }
 
-  private async handleEvent(userId: string, item: any): Promise<void> {
+  private async handleEvent(userId: string, item: SyncEventInput): Promise<void> {
     const { eventType, payload } = item;
 
     switch (eventType) {
@@ -91,11 +118,11 @@ export class SyncService {
       case 'session.end':
         if (payload.sessionId) {
           await sessionsService.endSession(payload.sessionId, userId, {
-            actualDurationMinutes: payload.actualDurationMinutes || payload.durationMinutes || 25,
+            actualDurationMinutes:
+              payload.actualDurationMinutes || payload.durationMinutes || 25,
             completedAt: payload.completedAt || item.clientTimestamp,
             notes: payload.notes,
             feeling: payload.feeling,
-            rating: payload.rating,
           });
         }
         break;

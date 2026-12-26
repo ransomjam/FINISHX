@@ -1,42 +1,59 @@
+import { JourneyCategory, ReactionType } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import { logger } from '../../common/logger';
-import { NotFoundError, BadRequestError } from '../../common/errors/app-error';
+import { NotFoundError } from '../../common/errors/app-error';
 
 export class GroupsService {
-  private formatCategoryName(category: string): string {
+  private formatCategoryName(category: JourneyCategory): string {
     switch (category) {
-      case 'LEARNING_SKILL':
-        return 'Skills & Mastery';
-      case 'CAREER_EXAM':
-        return 'Certifications & Exams';
-      case 'HEALTH_FITNESS':
-        return 'Health & Fitness';
-      case 'CREATIVE_WRITING':
-        return 'Writers & Creators';
-      case 'BUSINESS_STARTUP':
-        return 'Entrepreneurs & Builders';
+      case 'DATA_SCIENCE':
+        return 'Data Science';
+      case 'SOFTWARE_ENGINEERING':
+        return 'Software Engineering';
+      case 'CYBERSECURITY':
+        return 'Cybersecurity';
+      case 'PRODUCT_MANAGEMENT':
+        return 'Product Management';
+      case 'MARKETING':
+        return 'Marketing';
+      case 'ENTREPRENEURSHIP':
+        return 'Entrepreneurship';
+      case 'PERSONAL_DEVELOPMENT':
+        return 'Personal Development';
+      case 'LANGUAGES':
+        return 'Languages';
+      case 'FITNESS':
+        return 'Fitness';
       default:
         return 'FinishX Focus';
     }
   }
 
-  async autoAssignGroup(userId: string, journeyId: string, category: any) {
-    // Check if user is already a member of an active group for this journey
+  async autoAssignGroup(
+    userId: string,
+    journeyId: string,
+    category: JourneyCategory
+  ) {
+    // Check if user is already a member of a group in this category
     const existingMembership = await prisma.groupMember.findFirst({
-      where: { userId, journeyId },
+      where: {
+        userId,
+        group: { category },
+      },
       include: { group: true },
     });
 
     if (existingMembership) {
+      await prisma.journey.update({
+        where: { id: journeyId },
+        data: { groupId: existingMembership.groupId },
+      });
       return existingMembership.group;
     }
 
-    // Find an open group in this category with < 10 members
+    // Find an open group in this category with room for a new member
     const candidateGroups = await prisma.accountabilityGroup.findMany({
-      where: {
-        category,
-        isActive: true,
-      },
+      where: { category },
       include: {
         _count: {
           select: { members: true },
@@ -44,9 +61,7 @@ export class GroupsService {
       },
     });
 
-    const openGroup = candidateGroups.find((g) => g._count.members < 10);
-
-    let group = openGroup;
+    let group = candidateGroups.find((g) => g._count.members < g.maxMembers);
 
     if (!group) {
       const groupCount = await prisma.accountabilityGroup.count({
@@ -54,53 +69,60 @@ export class GroupsService {
       });
 
       const prettyName = this.formatCategoryName(category);
-      group = await prisma.accountabilityGroup.create({
+      const created = await prisma.accountabilityGroup.create({
         data: {
           name: `${prettyName} Group #${groupCount + 1}`,
-          description: `A dedicated cohort committed to finishing their ${prettyName.toLowerCase()} journeys together.`,
           category,
-          leagueTier: 'LEAGUE_II',
-          groupHealth: 85,
+          league: 'FOUNDATION',
+          healthScore: 85,
+          maxMembers: 20,
+        },
+        include: {
+          _count: { select: { members: true } },
         },
       });
+      group = created;
       logger.info(`Created new accountability group: ${group.name} (${group.id})`);
     }
 
-    // Add user as member
-    await prisma.groupMember.create({
-      data: {
+    await prisma.groupMember.upsert({
+      where: {
+        groupId_userId: {
+          groupId: group.id,
+          userId,
+        },
+      },
+      update: {},
+      create: {
         groupId: group.id,
         userId,
-        journeyId,
         role: 'MEMBER',
       },
     });
 
-    // Update journey with groupId
     await prisma.journey.update({
       where: { id: journeyId },
       data: { groupId: group.id },
     });
 
-    // Create feed activity
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { fullName: true },
-    });
-
-    const journey = await prisma.journey.findUnique({
-      where: { id: journeyId },
-      select: { title: true },
-    });
+    const [user, journey] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { name: true, firstName: true },
+      }),
+      prisma.journey.findUnique({
+        where: { id: journeyId },
+        select: { name: true },
+      }),
+    ]);
 
     await prisma.feedActivity.create({
       data: {
         groupId: group.id,
         userId,
-        journeyId,
-        activityType: 'JOURNEY_STARTED',
-        title: `${user?.fullName || 'A new member'} joined the group!`,
-        content: `Starting journey: "${journey?.title || 'Personal Focus'}"`,
+        type: 'PROGRESS_SHARED',
+        message: `${user?.firstName || user?.name || 'A new member'} joined ${group.name}.`,
+        detailText: `Starting journey: "${journey?.name || 'Personal Focus'}"`,
       },
     });
 
@@ -108,7 +130,7 @@ export class GroupsService {
     return group;
   }
 
-  async getGroupDetails(groupId: string, userId: string) {
+  async getGroupDetails(groupId: string, _userId: string) {
     const group = await prisma.accountabilityGroup.findUnique({
       where: { id: groupId },
       include: {
@@ -117,28 +139,22 @@ export class GroupsService {
             user: {
               select: {
                 id: true,
-                fullName: true,
+                name: true,
+                firstName: true,
                 avatarUrl: true,
-              },
-            },
-            journey: {
-              select: {
-                id: true,
-                title: true,
-                progressPercentage: true,
-                status: true,
               },
             },
           },
         },
-        feedActivities: {
-          take: 20,
+        feed: {
+          take: 25,
           orderBy: { createdAt: 'desc' },
           include: {
             user: {
               select: {
                 id: true,
-                fullName: true,
+                name: true,
+                firstName: true,
                 avatarUrl: true,
               },
             },
@@ -158,7 +174,7 @@ export class GroupsService {
   async addFeedReaction(
     activityId: string,
     userId: string,
-    reactionType: any
+    reactionType: ReactionType
   ) {
     const activity = await prisma.feedActivity.findUnique({
       where: { id: activityId },
@@ -170,35 +186,26 @@ export class GroupsService {
 
     const existing = await prisma.feedReaction.findUnique({
       where: {
-        activityId_userId: {
+        activityId_userId_type: {
           activityId,
           userId,
+          type: reactionType,
         },
       },
     });
 
     if (existing) {
-      if (existing.reactionType === reactionType) {
-        // Toggle off
-        await prisma.feedReaction.delete({
-          where: { id: existing.id },
-        });
-        return { action: 'removed' };
-      } else {
-        // Update reaction
-        const updated = await prisma.feedReaction.update({
-          where: { id: existing.id },
-          data: { reactionType },
-        });
-        return { action: 'updated', reaction: updated };
-      }
+      await prisma.feedReaction.delete({
+        where: { id: existing.id },
+      });
+      return { action: 'removed' };
     }
 
     const created = await prisma.feedReaction.create({
       data: {
         activityId,
         userId,
-        reactionType,
+        type: reactionType,
       },
     });
 

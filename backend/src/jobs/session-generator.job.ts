@@ -5,7 +5,7 @@ import { commitmentsService } from '../modules/commitments/commitments.service';
 export async function runSessionGenerator(): Promise<number> {
   const activeJourneys = await prisma.journey.findMany({
     where: { status: 'ACTIVE' },
-    select: { id: true, title: true },
+    select: { id: true, name: true },
   });
 
   let totalGenerated = 0;
@@ -19,6 +19,8 @@ export async function runSessionGenerator(): Promise<number> {
     }
   }
 
-  logger.info(`Session generator job complete: ${totalGenerated} sessions generated across ${activeJourneys.length} journeys`);
+  logger.info(
+    `Session generator job complete: ${totalGenerated} sessions generated across ${activeJourneys.length} journeys`
+  );
   return totalGenerated;
 }

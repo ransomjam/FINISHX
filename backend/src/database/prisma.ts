@@ -1,4 +1,4 @@
-import { Pool, neonConfig } from '@neondatabase/serverless';
+import { neonConfig } from '@neondatabase/serverless';
 import { PrismaNeon } from '@prisma/adapter-neon';
 import { PrismaClient } from '@prisma/client';
 import ws from 'ws';
@@ -19,15 +19,17 @@ export function getPrismaClient(): PrismaClient {
 
     if (isNeon) {
       try {
-        const pool = new Pool({ connectionString: config.DATABASE_URL });
-        const adapter = new PrismaNeon(pool);
+        const adapter = new PrismaNeon({ connectionString: config.DATABASE_URL });
         prismaInstance = new PrismaClient({
           adapter,
           log: config.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],
         });
         logger.info('Initialized Prisma Client with Neon Serverless adapter');
       } catch (err) {
-        logger.warn('Failed to initialize Neon adapter, falling back to standard PrismaClient', err);
+        logger.warn(
+          'Failed to initialize Neon adapter, falling back to standard PrismaClient',
+          err
+        );
         prismaInstance = new PrismaClient({
           datasources: { db: { url: config.DATABASE_URL } },
           log: config.NODE_ENV === 'development' ? ['error', 'warn'] : ['error'],

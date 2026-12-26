@@ -4,7 +4,7 @@ import { logger } from '../../common/logger';
 export class CommitmentsService {
   /**
    * Generates upcoming sessions for a journey based on its active commitment schedule.
-   * Idempotent: checks for existing sessions at the given scheduled time to avoid duplication.
+   * Idempotent: checks for existing sessions on the given scheduled date/start time.
    */
   async generateSessionsForJourney(
     journeyId: string,
@@ -13,7 +13,7 @@ export class CommitmentsService {
     const journey = await prisma.journey.findUnique({
       where: { id: journeyId },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: {
             days: true,
           },
@@ -23,21 +23,19 @@ export class CommitmentsService {
 
     if (
       !journey ||
-      !journey.commitmentSchedule ||
-      journey.commitmentSchedule.days.length === 0 ||
+      !journey.schedule ||
+      journey.schedule.days.length === 0 ||
       (journey.status !== 'ACTIVE' && journey.status !== 'SCHEDULED')
     ) {
       return 0;
     }
 
-    const schedule = journey.commitmentSchedule;
+    const schedule = journey.schedule;
     const now = new Date();
     const startDate = new Date(journey.startDate);
-    const targetDate = new Date(journey.targetDate);
+    const targetDate = new Date(journey.targetCompletionDate);
 
-    // Generation starts from max(now, startDate)
-    let cursor = new Date(Math.max(now.getTime(), startDate.getTime()));
-    // Set cursor to start of day
+    const cursor = new Date(Math.max(now.getTime(), startDate.getTime()));
     cursor.setHours(0, 0, 0, 0);
 
     const endDate = new Date(cursor);
@@ -46,46 +44,47 @@ export class CommitmentsService {
 
     let createdCount = 0;
 
-    // Build map of dayOfWeek -> days config
-    const dayMap = new Map<number, typeof schedule.days[0]>();
+    const dayMap = new Map<number, (typeof schedule.days)[number]>();
     for (const d of schedule.days) {
-      dayMap.set(d.dayOfWeek, d);
+      dayMap.set(d.weekday, d);
     }
 
-    const daysToScan = Math.ceil((finalDate.getTime() - cursor.getTime()) / (1000 * 60 * 60 * 24));
+    const daysToScan = Math.ceil(
+      (finalDate.getTime() - cursor.getTime()) / (1000 * 60 * 60 * 24)
+    );
 
     for (let i = 0; i <= daysToScan; i++) {
       const current = new Date(cursor);
       current.setDate(current.getDate() + i);
 
-      // JS getDay(): 0 = Sun, 1 = Mon ... 6 = Sat
-      // Our ISO dayOfWeek: 1 = Mon ... 7 = Sun
+      // JS getDay(): 0 = Sun, 1 = Mon ... 6 = Sat -> ISO weekday 1..7
       const jsDay = current.getDay();
       const isoDay = jsDay === 0 ? 7 : jsDay;
 
       const dayConfig = dayMap.get(isoDay);
       if (!dayConfig) continue;
 
-      const [hours, minutes] = dayConfig.startTime.split(':').map(Number);
-      const scheduledAt = new Date(current);
-      scheduledAt.setHours(hours, minutes, 0, 0);
+      const scheduledDate = new Date(current);
+      scheduledDate.setHours(dayConfig.startHour, dayConfig.startMinute, 0, 0);
 
-      // Don't generate sessions in the past if now is already past that time today
-      if (scheduledAt.getTime() < now.getTime() - 1000 * 60 * 60 * 2) {
+      if (scheduledDate.getTime() < now.getTime() - 1000 * 60 * 60 * 2) {
         continue;
       }
 
-      // Check if session exists within a 30-minute window for this journey
-      const windowStart = new Date(scheduledAt.getTime() - 30 * 60 * 1000);
-      const windowEnd = new Date(scheduledAt.getTime() + 30 * 60 * 1000);
+      const dayStart = new Date(current);
+      dayStart.setHours(0, 0, 0, 0);
+      const dayEnd = new Date(current);
+      dayEnd.setHours(23, 59, 59, 999);
 
       const existing = await prisma.session.findFirst({
         where: {
           journeyId: journey.id,
-          scheduledAt: {
-            gte: windowStart,
-            lte: windowEnd,
+          scheduledDate: {
+            gte: dayStart,
+            lte: dayEnd,
           },
+          plannedStartHour: dayConfig.startHour,
+          plannedStartMinute: dayConfig.startMinute,
         },
       });
 
@@ -94,25 +93,18 @@ export class CommitmentsService {
           data: {
             journeyId: journey.id,
             userId: journey.userId,
-            title: `${journey.title} Focus Session`,
-            scheduledAt,
-            targetDurationMinutes: dayConfig.durationMinutes || schedule.sessionDurationMinutes,
+            scheduledDate,
+            plannedStartHour: dayConfig.startHour,
+            plannedStartMinute: dayConfig.startMinute,
+            plannedEndHour: dayConfig.endHour,
+            plannedEndMinute: dayConfig.endMinute,
+            plannedDurationMinutes: dayConfig.durationMinutes,
             status: 'SCHEDULED',
           },
         });
         createdCount++;
       }
     }
-
-    // Update total planned sessions on journey
-    const totalSessions = await prisma.session.count({
-      where: { journeyId: journey.id },
-    });
-
-    await prisma.journey.update({
-      where: { id: journey.id },
-      data: { totalSessions },
-    });
 
     logger.info(`Generated ${createdCount} sessions for journey ${journey.id}`);
     return createdCount;

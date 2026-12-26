@@ -1,5 +1,5 @@
 import { prisma } from '../../database/prisma';
-import { BadRequestError, ConflictError, NotFoundError } from '../../common/errors/app-error';
+import { ConflictError, NotFoundError } from '../../common/errors/app-error';
 import { commitmentsService } from '../commitments/commitments.service';
 import { groupsService } from '../groups/groups.service';
 import { logger } from '../../common/logger';
@@ -12,7 +12,7 @@ export class QueueService {
         status: 'QUEUED',
       },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: { days: true },
         },
       },
@@ -30,7 +30,7 @@ export class QueueService {
 
     if (existingActive) {
       throw new ConflictError(
-        `Cannot activate journey: you already have an active journey ("${existingActive.title}"). Under FinishX (One Journey. Full Focus), you must finish or cancel it first.`
+        `Cannot activate journey: you already have an active journey ("${existingActive.name}"). Under FinishX (One Journey. Full Focus), you must finish or cancel it first.`
       );
     }
 
@@ -49,7 +49,7 @@ export class QueueService {
       where: { id: journeyId },
       data: { status: newStatus },
       include: {
-        commitmentSchedule: {
+        schedule: {
           include: { days: true },
         },
       },

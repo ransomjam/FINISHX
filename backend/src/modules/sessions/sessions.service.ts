@@ -16,21 +16,20 @@ export class SessionsService {
         userId,
         status: 'ACTIVE',
       },
-      select: { id: true, title: true },
+      select: { id: true, name: true },
     });
 
     if (!activeJourney) {
       return null;
     }
 
-    // Look for IN_PROGRESS session first, then upcoming SCHEDULED
     const inProgress = await prisma.session.findFirst({
       where: {
         journeyId: activeJourney.id,
         status: 'IN_PROGRESS',
       },
       include: {
-        journey: { select: { id: true, title: true } },
+        journey: { select: { id: true, name: true } },
       },
     });
 
@@ -38,19 +37,17 @@ export class SessionsService {
       return inProgress;
     }
 
-    const nextScheduled = await prisma.session.findFirst({
+    return prisma.session.findFirst({
       where: {
         journeyId: activeJourney.id,
         status: 'SCHEDULED',
-        scheduledAt: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+        scheduledDate: { gte: new Date(Date.now() - 2 * 60 * 60 * 1000) },
       },
-      orderBy: { scheduledAt: 'asc' },
+      orderBy: { scheduledDate: 'asc' },
       include: {
-        journey: { select: { id: true, title: true } },
+        journey: { select: { id: true, name: true } },
       },
     });
-
-    return nextScheduled;
   }
 
   async listSessions(userId: string, query: ListSessionsQuery) {
@@ -59,9 +56,9 @@ export class SessionsService {
     if (query.journeyId) where.journeyId = query.journeyId;
     if (query.status) where.status = query.status;
     if (query.from || query.to) {
-      where.scheduledAt = {};
-      if (query.from) where.scheduledAt.gte = new Date(query.from);
-      if (query.to) where.scheduledAt.lte = new Date(query.to);
+      where.scheduledDate = {};
+      if (query.from) where.scheduledDate.gte = new Date(query.from);
+      if (query.to) where.scheduledDate.lte = new Date(query.to);
     }
 
     const limit = query.limit || 20;
@@ -74,9 +71,9 @@ export class SessionsService {
         where,
         include: {
           reflection: true,
-          journey: { select: { id: true, title: true } },
+          journey: { select: { id: true, name: true } },
         },
-        orderBy: { scheduledAt: 'desc' },
+        orderBy: { scheduledDate: 'desc' },
         skip,
         take: limit,
       }),
@@ -136,70 +133,51 @@ export class SessionsService {
       throw new BadRequestError('Session has already been completed');
     }
 
-    const completedAt = input.completedAt ? new Date(input.completedAt) : new Date();
+    const endedAt = input.completedAt ? new Date(input.completedAt) : new Date();
 
-    const result = await prisma.$transaction(async (tx) => {
-      const updatedSession = await tx.session.update({
+    await prisma.$transaction(async (tx) => {
+      await tx.session.update({
         where: { id: sessionId },
         data: {
           status: 'COMPLETED',
-          completedAt,
+          endedAt,
           actualDurationMinutes: input.actualDurationMinutes,
         },
       });
 
-      // Create reflection if details provided
-      if (input.feeling || input.notes || input.rating) {
-        await tx.sessionReflection.create({
-          data: {
+      if (input.feeling || input.notes) {
+        await tx.sessionReflection.upsert({
+          where: { sessionId },
+          update: {
+            feeling: input.feeling || 'GOOD',
+            note: input.notes,
+          },
+          create: {
             sessionId,
-            feeling: input.feeling || 'FOCUSED',
-            rating: input.rating || 5,
-            notes: input.notes,
-            distractionsLevel: input.distractionsLevel || 1,
+            journeyId: session.journeyId,
+            userId,
+            feeling: input.feeling || 'GOOD',
+            note: input.notes,
           },
         });
       }
 
-      // Update journey completed sessions and progress
-      const completedCount = await tx.session.count({
-        where: { journeyId: session.journeyId, status: 'COMPLETED' },
-      });
-      const totalCount = await tx.session.count({
-        where: { journeyId: session.journeyId },
-      });
-
-      const progressPercentage =
-        totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0;
-
-      await tx.journey.update({
-        where: { id: session.journeyId },
-        data: {
-          completedSessions: completedCount,
-          progressPercentage,
-        },
-      });
-
-      // Post feed activity if journey is in an accountability group
       if (session.journey.groupId) {
         const user = await tx.user.findUnique({
           where: { id: userId },
-          select: { fullName: true },
+          select: { name: true, firstName: true },
         });
 
         await tx.feedActivity.create({
           data: {
             groupId: session.journey.groupId,
             userId,
-            journeyId: session.journeyId,
-            activityType: 'SESSION_COMPLETED',
-            title: `${user?.fullName || 'A member'} completed a focus session!`,
-            content: `Finished ${input.actualDurationMinutes} minutes of focus on "${session.journey.title}".`,
+            type: 'SESSION_COMPLETED',
+            message: `${user?.firstName || user?.name || 'A member'} completed their scheduled session.`,
+            detailText: `Finished ${input.actualDurationMinutes} minutes on "${session.journey.name}".`,
           },
         });
       }
-
-      return updatedSession;
     });
 
     logger.info(`Session ended: ${sessionId} (${input.actualDurationMinutes}m)`);
@@ -208,12 +186,16 @@ export class SessionsService {
       where: { id: sessionId },
       include: {
         reflection: true,
-        journey: { select: { id: true, title: true, progressPercentage: true } },
+        journey: { select: { id: true, name: true } },
       },
     });
   }
 
-  async reflectSession(sessionId: string, userId: string, input: ReflectSessionInput) {
+  async reflectSession(
+    sessionId: string,
+    userId: string,
+    input: ReflectSessionInput
+  ) {
     const session = await prisma.session.findFirst({
       where: { id: sessionId, userId },
       include: { reflection: true },
@@ -228,9 +210,7 @@ export class SessionsService {
         where: { id: session.reflection.id },
         data: {
           feeling: input.feeling,
-          rating: input.rating,
-          notes: input.notes,
-          distractionsLevel: input.distractionsLevel,
+          note: input.notes,
         },
       });
     }
@@ -238,15 +218,15 @@ export class SessionsService {
     return prisma.sessionReflection.create({
       data: {
         sessionId,
+        journeyId: session.journeyId,
+        userId,
         feeling: input.feeling,
-        rating: input.rating,
-        notes: input.notes,
-        distractionsLevel: input.distractionsLevel,
+        note: input.notes,
       },
     });
   }
 
-  async skipSession(sessionId: string, userId: string, input: SkipSessionInput) {
+  async skipSession(sessionId: string, userId: string, _input: SkipSessionInput) {
     const session = await prisma.session.findFirst({
       where: { id: sessionId, userId },
     });
@@ -258,7 +238,7 @@ export class SessionsService {
     return prisma.session.update({
       where: { id: sessionId },
       data: {
-        status: 'SKIPPED',
+        status: 'CANCELLED',
       },
     });
   }
