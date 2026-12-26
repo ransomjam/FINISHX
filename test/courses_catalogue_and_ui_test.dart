@@ -197,12 +197,12 @@ void main() {
       container.read(appRouterProvider).go('/home');
       await tester.pumpAndSettle();
 
-      expect(find.text('Courses for You'), findsOneWidget);
-      expect(find.text('Explore Courses'), findsOneWidget);
+      expect(find.text('Continue Learning'), findsOneWidget);
+      expect(find.text('Explore'), findsOneWidget);
 
-      // Scroll if needed and tap Explore Courses -> opens Courses Discovery Screen
-      await tester.ensureVisible(find.text('Explore Courses'));
-      await tester.tap(find.text('Explore Courses'));
+      // Scroll if needed and tap Explore -> opens Courses Discovery Screen
+      await tester.ensureVisible(find.text('Explore'));
+      await tester.tap(find.text('Explore'));
       await tester.pumpAndSettle();
 
       expect(find.text('Courses'), findsOneWidget);

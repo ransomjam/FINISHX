@@ -11,12 +11,23 @@ import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
 import '../../core/widgets/finishx_empty_state.dart';
+import '../../core/widgets/finishx_wave_card.dart';
 import '../../data/repositories/group_repository.dart';
 import '../../domain/enums/app_enums.dart';
 import '../../domain/models/accountability_group.dart';
 import '../../domain/models/feed_activity.dart';
 import '../../domain/models/finishx_course.dart';
 import '../../domain/models/group_message.dart';
+import '../courses/widgets/course_grid_card.dart';
+
+enum _GroupSectionView {
+  latest('Latest'),
+  chat('Chat'),
+  members('Members');
+
+  const _GroupSectionView(this.label);
+  final String label;
+}
 
 class AccountabilityGroupScreen extends ConsumerStatefulWidget {
   const AccountabilityGroupScreen({super.key});
@@ -29,7 +40,7 @@ class AccountabilityGroupScreen extends ConsumerStatefulWidget {
 class _AccountabilityGroupScreenState
     extends ConsumerState<AccountabilityGroupScreen> {
   int _spaceIndex = 0; // 0: My Group, 1: Explore Groups
-  int _myGroupTabIndex = 0; // 0: Chat, 1: Activity, 2: Members
+  _GroupSectionView _sectionView = _GroupSectionView.latest;
   final _messageCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
   JourneyCategory? _discoverCategory;
@@ -86,7 +97,7 @@ class _AccountabilityGroupScreenState
       if (!mounted) return;
       setState(() {
         _spaceIndex = 0;
-        _myGroupTabIndex = 0;
+        _sectionView = _GroupSectionView.latest;
       });
       ScaffoldMessenger.of(
         context,
@@ -258,7 +269,7 @@ class _AccountabilityGroupScreenState
     if (created != null && mounted) {
       setState(() {
         _spaceIndex = 0;
-        _myGroupTabIndex = 0;
+        _sectionView = _GroupSectionView.latest;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${created.name} is now live & public')),
@@ -381,119 +392,165 @@ class _AccountabilityGroupScreenState
     final promptCtx = coursesState.activeDiscussionPromptFor(openJourney);
 
     return Scaffold(
-      backgroundColor: FinishXColors.darkBg,
-      appBar: AppBar(
-        backgroundColor: FinishXColors.darkBg,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _spaceIndex == 0
-                  ? (group?.name ?? 'Groups')
-                  : 'Explore Active Groups',
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                fontSize: 17,
-                color: Colors.white,
-              ),
-            ),
-            if (_spaceIndex == 0 && group != null)
-              Text(
-                '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'}',
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: FinishXColors.textSecondary,
-                ),
-              ),
-          ],
-        ),
-        actions: [
-          TextButton.icon(
-            onPressed: _openCreatePublicGroupSheet,
-            icon: const Icon(
-              Icons.add_circle_outline_rounded,
-              size: 18,
-              color: FinishXColors.kineticMint,
-            ),
-            label: const Text(
-              'Create',
-              style: TextStyle(
-                color: FinishXColors.kineticMint,
-                fontWeight: FontWeight.w700,
-                fontSize: 13,
-              ),
-            ),
-          ),
-          IconButton(
-            tooltip: 'Refresh',
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-            onPressed: () {
-              if (_spaceIndex == 0) {
-                ref.read(groupControllerProvider.notifier).refreshMyGroup();
-              } else {
-                ref
-                    .read(groupControllerProvider.notifier)
-                    .loadDiscoverGroups(
-                      category: _discoverCategory,
-                      search: _searchCtrl.text,
-                    );
-              }
-            },
-          ),
-          const SizedBox(width: 4),
-        ],
-      ),
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            // Top Switcher: [ My Group ] | [ Explore Groups ]
-            ResponsiveContainer(
-              padding: const EdgeInsets.fromLTRB(
-                FinishXSpacing.lg,
-                4,
-                FinishXSpacing.lg,
-                FinishXSpacing.sm,
-              ),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: FinishXColors.cardSurface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: FinishXColors.cardBorder),
+      backgroundColor: const Color(0xFF061C19),
+      body: FinishXAmbientBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              // Minimalist Header matching Screenshot 1
+              ResponsiveContainer(
+                padding: const EdgeInsets.fromLTRB(
+                  FinishXSpacing.lg,
+                  FinishXSpacing.md,
+                  FinishXSpacing.lg,
+                  FinishXSpacing.sm,
                 ),
                 child: Row(
                   children: [
-                    _GroupTabPill(
-                      label: 'My Group',
-                      isSelected: _spaceIndex == 0,
-                      onTap: () => setState(() => _spaceIndex = 0),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _spaceIndex == 0
+                                ? (group?.name ?? 'Groups')
+                                : 'Explore Groups',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: FinishXTypography.headingFont,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 22,
+                              color: Colors.white,
+                            ),
+                          ),
+                          if (_spaceIndex == 0 && group != null)
+                            Text(
+                              '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'}',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: Color(0xFFA8C1B8),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                    _GroupTabPill(
-                      label: 'Explore Groups',
-                      isSelected: _spaceIndex == 1,
-                      onTap: () {
-                        setState(() => _spaceIndex = 1);
-                        ref
-                            .read(groupControllerProvider.notifier)
-                            .loadDiscoverGroups(
-                              category: _discoverCategory,
-                              search: _searchCtrl.text,
-                            );
+                    // Kinetic Mint (+ Create) pill button matching Screenshot 1
+                    InkWell(
+                      onTap: _openCreatePublicGroupSheet,
+                      borderRadius: BorderRadius.circular(99),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: FinishXColors.kineticMint,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.add_circle_outline_rounded,
+                              size: 16,
+                              color: Color(0xFF061C19),
+                            ),
+                            SizedBox(width: 5),
+                            Text(
+                              'Create',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                color: Color(0xFF061C19),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: 'Refresh',
+                      icon: const Icon(
+                        Icons.refresh_rounded,
+                        color: Colors.white,
+                        size: 21,
+                      ),
+                      onPressed: () {
+                        if (_spaceIndex == 0) {
+                          ref
+                              .read(groupControllerProvider.notifier)
+                              .refreshMyGroup();
+                        } else {
+                          ref
+                              .read(groupControllerProvider.notifier)
+                              .loadDiscoverGroups(
+                                category: _discoverCategory,
+                                search: _searchCtrl.text,
+                              );
+                        }
                       },
                     ),
                   ],
                 ),
               ),
-            ),
 
-            // Body
-            Expanded(
-              child: _spaceIndex == 0
-                  ? _buildMyGroupView(context, groupState, group, promptCtx, now)
-                  : _buildExploreGroupsView(context, groupState, now),
-            ),
-          ],
+              // Top Switcher: [ My Group ] | [ Explore Groups ]
+              ResponsiveContainer(
+                padding: const EdgeInsets.fromLTRB(
+                  FinishXSpacing.lg,
+                  4,
+                  FinishXSpacing.lg,
+                  FinishXSpacing.md,
+                ),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: FinishXColors.cardSurface,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: FinishXColors.cardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      _GroupTabPill(
+                        label: 'My Group',
+                        isSelected: _spaceIndex == 0,
+                        onTap: () => setState(() => _spaceIndex = 0),
+                      ),
+                      _GroupTabPill(
+                        label: 'Explore Groups',
+                        isSelected: _spaceIndex == 1,
+                        onTap: () {
+                          setState(() => _spaceIndex = 1);
+                          ref
+                              .read(groupControllerProvider.notifier)
+                              .loadDiscoverGroups(
+                                category: _discoverCategory,
+                                search: _searchCtrl.text,
+                              );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              // Body
+              Expanded(
+                child: _spaceIndex == 0
+                    ? _buildMyGroupView(
+                        context,
+                        groupState,
+                        group,
+                        promptCtx,
+                        now,
+                      )
+                    : _buildExploreGroupsView(context, groupState, now),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -539,157 +596,152 @@ class _AccountabilityGroupScreenState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Compact group stats bar
-                    FinishXCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                    // Weekly Prompt Glowing Ocean-Teal Wave Card matching Screenshot 1
+                    if (promptCtx != null) ...[
+                      _AutoGroupDiscussionPromptCard(
+                        contextData: promptCtx,
+                        onShareTakeaway: () => _showGroupPromptReplySheet(
+                          context: context,
+                          course: promptCtx.course,
+                          week: promptCtx.week,
+                        ),
+                        onOpenCourse: () =>
+                            context.push('/courses/${promptCtx.course.id}'),
                       ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: _GroupMetricColumn(
-                              icon: Icons.person_outline_rounded,
-                              value: '${group.memberCount}',
-                              label: 'Members',
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 32,
-                            color: FinishXColors.cardBorder,
-                          ),
-                          Expanded(
-                            child: _GroupMetricColumn(
-                              icon: Icons.military_tech_outlined,
-                              value: group.league.label.replaceFirst(
-                                ' League',
-                                '',
-                              ),
-                              label: 'League',
-                            ),
-                          ),
-                          Container(
-                            width: 1,
-                            height: 32,
-                            color: FinishXColors.cardBorder,
-                          ),
-                          Expanded(
-                            child: _GroupMetricColumn(
-                              icon: Icons.insights_rounded,
-                              value: '${group.sampleHealthScore}%',
-                              label: 'Health',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: FinishXSpacing.sm),
+                      const SizedBox(height: 18),
+                    ],
 
-                    // Sub-tabs: [ Chat ] [ Activity ] [ Members ]
-                    Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: FinishXColors.cardSurface,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: FinishXColors.cardBorder),
-                      ),
-                      child: Row(
-                        children: [
-                          _GroupTabPill(
-                            label: 'Chat (${groupState.messages.length})',
-                            isSelected: _myGroupTabIndex == 0,
-                            onTap: () => setState(() => _myGroupTabIndex = 0),
+                    // Section Header: Group Activity + [Latest v] selector (Latest / Chat / Members)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          _sectionView == _GroupSectionView.latest
+                              ? 'Group Activity'
+                              : (_sectionView == _GroupSectionView.chat
+                                    ? 'Group Chat (${groupState.messages.length})'
+                                    : 'Members (${group.memberCount})'),
+                          style: const TextStyle(
+                            fontFamily: FinishXTypography.headingFont,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
                           ),
-                          _GroupTabPill(
-                            label: 'Activity',
-                            isSelected: _myGroupTabIndex == 1,
-                            onTap: () => setState(() => _myGroupTabIndex = 1),
-                          ),
-                          _GroupTabPill(
-                            label: 'Members',
-                            isSelected: _myGroupTabIndex == 2,
-                            onTap: () => setState(() => _myGroupTabIndex = 2),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: FinishXSpacing.md),
-
-                    if (_myGroupTabIndex == 0) ...[
-                      if (groupState.messages.isEmpty)
-                        FinishXCard(
-                          padding: const EdgeInsets.all(FinishXSpacing.lg),
-                          child: Column(
-                            children: const [
-                              Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 32,
-                                color: FinishXColors.kineticMint,
+                        ),
+                        PopupMenuButton<_GroupSectionView>(
+                          color: const Color(0xFF0D2823),
+                          initialValue: _sectionView,
+                          onSelected: (v) => setState(() => _sectionView = v),
+                          itemBuilder: (context) => [
+                            const PopupMenuItem(
+                              value: _GroupSectionView.latest,
+                              child: Text(
+                                'Latest',
+                                style: TextStyle(color: Colors.white),
                               ),
-                              SizedBox(height: 10),
+                            ),
+                            PopupMenuItem(
+                              value: _GroupSectionView.chat,
+                              child: Text(
+                                'Chat (${groupState.messages.length})',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                            ),
+                            PopupMenuItem(
+                              value: _GroupSectionView.members,
+                              child: Text(
+                                'Members (${group.memberCount})',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                            ),
+                          ],
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
                               Text(
-                                'Say hello to your group',
-                                style: TextStyle(
-                                  fontFamily: FinishXTypography.headingFont,
-                                  fontSize: 15,
+                                _sectionView.label,
+                                style: const TextStyle(
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: FinishXColors.kineticMint,
                                 ),
                               ),
-                              SizedBox(height: 4),
-                              Text(
-                                'Share your goal or check in below. Members who join will see it here.',
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  color: FinishXColors.textSecondary,
-                                ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 18,
+                                color: FinishXColors.kineticMint,
                               ),
                             ],
                           ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+
+                    if (_sectionView == _GroupSectionView.latest) ...[
+                      if (groupState.feed.isEmpty)
+                        const FinishXEmptyState(
+                          icon: Icons.bolt_rounded,
+                          title: 'No activity yet',
+                          description:
+                              'Completed sessions and updates from members appear here.',
+                        )
+                      else
+                        Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF0A211D),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: FinishXColors.kineticMint.withValues(
+                                alpha: 0.16,
+                              ),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              for (
+                                var i = 0;
+                                i < groupState.feed.length;
+                                i++
+                              ) ...[
+                                _FeedActivityItem(
+                                  activity: groupState.feed[i],
+                                  now: now,
+                                  onToggleReaction: (type) {
+                                    ref
+                                        .read(groupControllerProvider.notifier)
+                                        .toggleReaction(
+                                          groupState.feed[i].id,
+                                          type,
+                                        );
+                                  },
+                                ),
+                                if (i < groupState.feed.length - 1)
+                                  Container(
+                                    height: 1,
+                                    margin: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                    ),
+                                    color: Colors.white.withValues(alpha: 0.08),
+                                  ),
+                              ],
+                            ],
+                          ),
+                        ),
+                    ] else if (_sectionView == _GroupSectionView.chat) ...[
+                      if (groupState.messages.isEmpty)
+                        const FinishXEmptyState(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          title: 'Say hello to your group',
+                          description:
+                              'Send a message below to encourage your teammates.',
                         )
                       else
                         ...groupState.messages.map(
                           (msg) => Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: _GroupChatBubble(message: msg, now: now),
-                          ),
-                        ),
-                    ] else if (_myGroupTabIndex == 1) ...[
-                      if (promptCtx != null) ...[
-                        _AutoGroupDiscussionPromptCard(
-                          contextData: promptCtx,
-                          onShareTakeaway: () => _showGroupPromptReplySheet(
-                            context: context,
-                            course: promptCtx.course,
-                            week: promptCtx.week,
-                          ),
-                          onOpenCourse: () =>
-                              context.push('/courses/${promptCtx.course.id}'),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      if (groupState.feed.isEmpty)
-                        const FinishXEmptyState(
-                          icon: Icons.bolt_rounded,
-                          title: 'No activity yet',
-                          description:
-                              'Completed sessions and updates from group members appear here.',
-                        )
-                      else
-                        ...groupState.feed.map(
-                          (activity) => Padding(
-                            padding: const EdgeInsets.only(bottom: 10),
-                            child: _FeedActivityCard(
-                              activity: activity,
-                              now: now,
-                              onToggleReaction: (type) {
-                                ref
-                                    .read(groupControllerProvider.notifier)
-                                    .toggleReaction(activity.id, type);
-                              },
-                            ),
                           ),
                         ),
                     ] else ...[
@@ -762,15 +814,13 @@ class _AccountabilityGroupScreenState
           ),
         ),
 
-        // Live Chat Input Bar when on Chat tab
-        if (_myGroupTabIndex == 0)
+        // Live Chat Input Bar when viewing Chat
+        if (_sectionView == _GroupSectionView.chat)
           Container(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 98),
             decoration: const BoxDecoration(
               color: Color(0xFF0A1F1B),
-              border: Border(
-                top: BorderSide(color: FinishXColors.cardBorder),
-              ),
+              border: Border(top: BorderSide(color: FinishXColors.cardBorder)),
             ),
             child: Row(
               children: [
@@ -856,7 +906,6 @@ class _AccountabilityGroupScreenState
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Search active groups
               TextField(
                 controller: _searchCtrl,
                 style: const TextStyle(color: Colors.white, fontSize: 14),
@@ -889,7 +938,6 @@ class _AccountabilityGroupScreenState
               ),
               const SizedBox(height: 10),
 
-              // Category filter pills
               SizedBox(
                 height: 36,
                 child: ListView(
@@ -946,7 +994,7 @@ class _AccountabilityGroupScreenState
                   icon: Icons.public_rounded,
                   title: 'No active groups found',
                   description:
-                      'Try another category or start a journey to open a new group.',
+                      'Create a public group or start a journey to open one.',
                 )
               else
                 ...groups.map((item) {
@@ -1065,8 +1113,6 @@ class _DiscoverGroupCard extends StatelessWidget {
                 ),
             ],
           ),
-
-          // Live activity or chat preview so users can follow along before joining
           if (latestMsg != null || latestActivity != null) ...[
             const SizedBox(height: 10),
             Container(
@@ -1084,10 +1130,7 @@ class _DiscoverGroupCard extends StatelessWidget {
                       '${latestMsg.senderFirstName}: "${latestMsg.content}"',
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: Colors.white,
-                      ),
+                      style: const TextStyle(fontSize: 12.5, color: Colors.white),
                     ),
                     const SizedBox(height: 2),
                   ],
@@ -1105,7 +1148,6 @@ class _DiscoverGroupCard extends StatelessWidget {
               ),
             ),
           ],
-
           const SizedBox(height: 12),
           Row(
             children: [
@@ -1152,7 +1194,7 @@ class _GroupPreviewSheet extends StatefulWidget {
 class _GroupPreviewSheetState extends State<_GroupPreviewSheet> {
   GroupDetailsBundle? _details;
   bool _loading = true;
-  int _tab = 0; // 0: Chat, 1: Activity
+  int _tab = 0;
 
   @override
   void initState() {
@@ -1288,13 +1330,10 @@ class _GroupPreviewSheetState extends State<_GroupPreviewSheet> {
                               )
                             else
                               ...feed.map(
-                                (a) => Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
-                                  child: _FeedActivityCard(
-                                    activity: a,
-                                    now: now,
-                                    onToggleReaction: (_) {},
-                                  ),
+                                (a) => _FeedActivityItem(
+                                  activity: a,
+                                  now: now,
+                                  onToggleReaction: (_) {},
                                 ),
                               ),
                           ],
@@ -1402,44 +1441,6 @@ class _GroupChatBubble extends StatelessWidget {
   }
 }
 
-class _GroupMetricColumn extends StatelessWidget {
-  const _GroupMetricColumn({
-    required this.icon,
-    required this.value,
-    required this.label,
-  });
-
-  final IconData icon;
-  final String value;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Icon(icon, size: 18, color: FinishXColors.kineticMint),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            fontFamily: 'Manrope',
-            fontSize: 15,
-            fontWeight: FontWeight.w800,
-            color: FinishXColors.textPrimary,
-          ),
-        ),
-        Text(
-          label,
-          style: const TextStyle(
-            fontSize: 10.5,
-            color: FinishXColors.textSecondary,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 class _GroupTabPill extends StatelessWidget {
   const _GroupTabPill({
     required this.label,
@@ -1469,7 +1470,7 @@ class _GroupTabPill extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: FontWeight.w700,
               color: isSelected
                   ? FinishXColors.darkBg
@@ -1482,8 +1483,8 @@ class _GroupTabPill extends StatelessWidget {
   }
 }
 
-class _FeedActivityCard extends StatelessWidget {
-  const _FeedActivityCard({
+class _FeedActivityItem extends StatelessWidget {
+  const _FeedActivityItem({
     required this.activity,
     required this.now,
     required this.onToggleReaction,
@@ -1495,144 +1496,115 @@ class _FeedActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    final (icon, iconBg) = switch (activity.type) {
-      FeedActivityType.sessionCompleted => (
-        Icons.check_rounded,
-        FinishXColors.kineticMint.withValues(alpha: 0.18),
-      ),
-      FeedActivityType.consistencyStreak => (
-        Icons.local_fire_department_rounded,
-        const Color(0xFFF59E0B).withValues(alpha: 0.18),
-      ),
-      FeedActivityType.weeklyCommitmentCompleted => (
-        Icons.verified_rounded,
-        FinishXColors.kineticMint.withValues(alpha: 0.18),
-      ),
-      FeedActivityType.progressShared => (
-        Icons.article_outlined,
-        FinishXColors.cardSurfaceLight,
-      ),
-      FeedActivityType.journeyCompleted => (
-        Icons.emoji_events_rounded,
-        const Color(0xFFF59E0B).withValues(alpha: 0.25),
-      ),
+    final icon = switch (activity.type) {
+      FeedActivityType.sessionCompleted => Icons.check_rounded,
+      FeedActivityType.consistencyStreak => Icons.local_fire_department_rounded,
+      FeedActivityType.weeklyCommitmentCompleted => Icons.verified_rounded,
+      FeedActivityType.progressShared => Icons.article_outlined,
+      FeedActivityType.journeyCompleted => Icons.emoji_events_rounded,
     };
 
-    return FinishXCard(
-      padding: const EdgeInsets.all(FinishXSpacing.md),
-      child: Column(
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: iconBg,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(icon, size: 20, color: FinishXColors.kineticMint),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      activity.message,
-                      style: textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: FinishXColors.textPrimary,
-                      ),
-                    ),
-                    if (activity.detailText != null &&
-                        activity.detailText!.isNotEmpty) ...[
-                      const SizedBox(height: 6),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          color: FinishXColors.cardSurfaceLight,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          '“${activity.detailText!}”',
-                          style: textTheme.bodySmall?.copyWith(
-                            color: FinishXColors.textSecondary,
-                          ),
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 4),
-                    Text(
-                      DateTimeUtils.formatRelativeDateTime(
-                        activity.createdAt,
-                        now,
-                      ),
-                      style: textTheme.labelSmall?.copyWith(
-                        color: FinishXColors.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0xFF13362D),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, size: 18, color: FinishXColors.kineticMint),
           ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: activity.reactions.map((reaction) {
-              final active = reaction.reactedByCurrentUser;
-              return InkWell(
-                onTap: () => onToggleReaction(reaction.type),
-                borderRadius: BorderRadius.circular(99),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  activity.message,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                    height: 1.3,
                   ),
-                  decoration: BoxDecoration(
-                    color: active
-                        ? FinishXColors.kineticMint.withValues(alpha: 0.18)
-                        : FinishXColors.cardSurfaceLight,
-                    borderRadius: BorderRadius.circular(99),
-                    border: Border.all(
-                      color: active
-                          ? FinishXColors.kineticMint
-                          : FinishXColors.cardBorder,
+                ),
+                if (activity.detailText != null &&
+                    activity.detailText!.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    '“${activity.detailText!}”',
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      color: Color(0xFFA8C1B8),
                     ),
                   ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        reaction.type.symbol,
-                        style: const TextStyle(fontSize: 13),
-                      ),
-                      if (reaction.count > 0) ...[
-                        const SizedBox(width: 4),
-                        Text(
-                          '${reaction.count}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
+                ],
+                const SizedBox(height: 4),
+                Text(
+                  DateTimeUtils.formatRelativeDateTime(activity.createdAt, now),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: FinishXColors.textMuted,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: activity.reactions.map((reaction) {
+                    final active = reaction.reactedByCurrentUser;
+                    return InkWell(
+                      onTap: () => onToggleReaction(reaction.type),
+                      borderRadius: BorderRadius.circular(99),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: active
+                              ? FinishXColors.kineticMint.withValues(alpha: 0.18)
+                              : const Color(0xFF102B25),
+                          borderRadius: BorderRadius.circular(99),
+                          border: Border.all(
                             color: active
                                 ? FinishXColors.kineticMint
-                                : FinishXColors.textSecondary,
+                                : FinishXColors.cardBorder,
                           ),
                         ),
-                      ],
-                    ],
-                  ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              reaction.type.symbol,
+                              style: const TextStyle(fontSize: 12.5),
+                            ),
+                            if (reaction.count > 0) ...[
+                              const SizedBox(width: 4),
+                              Text(
+                                '${reaction.count}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: active
+                                      ? FinishXColors.kineticMint
+                                      : Colors.white70,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
-              );
-            }).toList(),
+              ],
+            ),
           ),
         ],
       ),
@@ -1656,9 +1628,9 @@ class _AutoGroupDiscussionPromptCard extends StatelessWidget {
     final course = contextData.course;
     final week = contextData.week;
 
-    return FinishXCard(
-      variant: FinishXCardVariant.mintTint,
-      padding: const EdgeInsets.all(FinishXSpacing.md),
+    return FinishXWaveCard(
+      variant: FinishXWaveVariant.oceanTeal,
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1674,9 +1646,9 @@ class _AutoGroupDiscussionPromptCard extends StatelessWidget {
                 child: Text(
                   'WEEKLY PROMPT',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
-                    letterSpacing: 0.5,
+                    letterSpacing: 0.6,
                     color: FinishXColors.kineticMint,
                   ),
                 ),
@@ -1686,9 +1658,9 @@ class _AutoGroupDiscussionPromptCard extends StatelessWidget {
                 child: Text(
                   '${course.id} →',
                   style: const TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: FontWeight.w700,
-                    color: FinishXColors.kineticMint,
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -1700,28 +1672,44 @@ class _AutoGroupDiscussionPromptCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
               color: Color(0xFFA8C1B8),
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             '“${week.discussionPrompt}”',
             style: const TextStyle(
               fontFamily: FinishXTypography.headingFont,
-              fontSize: 14,
+              fontSize: 15,
               fontWeight: FontWeight.w700,
               color: Colors.white,
               height: 1.35,
             ),
           ),
-          const SizedBox(height: 12),
-          FinishXSecondaryButton(
-            label: 'Share Takeaway',
-            compact: true,
-            icon: Icons.groups_2_outlined,
+          const SizedBox(height: 14),
+          ElevatedButton.icon(
             onPressed: onShareTakeaway,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: FinishXColors.kineticMint,
+              foregroundColor: const Color(0xFF061C19),
+              minimumSize: const Size(0, 40),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(99),
+              ),
+              elevation: 0,
+            ),
+            icon: const Icon(Icons.groups_2_rounded, size: 18),
+            label: const Text(
+              'Share Takeaway',
+              style: TextStyle(
+                fontFamily: FinishXTypography.headingFont,
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+              ),
+            ),
           ),
         ],
       ),

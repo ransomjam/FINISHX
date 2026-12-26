@@ -87,10 +87,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();
 
-      // Verify Dashboard renders user name, active journey, and prominent Start Session CTA
+      // Verify Dashboard renders user name, active journey, and prominent Start CTA
       expect(find.text('Taylor Brooks'), findsOneWidget);
       expect(find.text('Become a Data Scientist'), findsOneWidget);
-      expect(find.text('Start Session'), findsOneWidget);
+      expect(find.text('Start'), findsOneWidget);
 
       // Navigate across the 4 bottom navigation tabs: Home, Journey, Group, Archive
       await tester.tap(find.text('Journey'));
@@ -109,8 +109,8 @@ void main() {
       await tester.tap(find.text('Home'));
       await tester.pumpAndSettle();
 
-      // Start Session -> Focus Mode (no timer, minimal commitment screen)
-      await tester.tap(find.text('Start Session'));
+      // Start -> Focus Mode (no timer, minimal commitment screen)
+      await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
 
       expect(find.text('Your commitment starts now.'), findsOneWidget);

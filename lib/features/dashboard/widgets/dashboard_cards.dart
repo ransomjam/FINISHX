@@ -7,77 +7,85 @@ import '../../../core/utils/date_time_utils.dart';
 import '../../../core/widgets/finishx_buttons.dart';
 import '../../../core/widgets/finishx_card.dart';
 import '../../../core/widgets/finishx_progress.dart';
+import '../../../core/widgets/finishx_wave_card.dart';
 import '../../../domain/enums/app_enums.dart';
-import '../../../domain/models/accountability_group.dart';
 import '../../../domain/models/journey.dart';
 import '../../../domain/models/session.dart';
 import '../../../domain/services/progress_metrics_service.dart';
 
-/// 1. My Active Journey Card (matching Stitch finishx_home_dashboard design)
+/// 1. Hero Active Journey Card matching Screenshot 3
 class ActiveJourneyDashboardCard extends StatelessWidget {
   const ActiveJourneyDashboardCard({
     super.key,
     required this.journey,
     required this.progress,
+    required this.weeklyCompleted,
+    required this.weeklyTarget,
+    required this.consistencyPercentage,
+    required this.daysLeft,
     required this.onTap,
     this.linkedCourseBadge,
   });
 
   final Journey journey;
   final JourneyProgressSnapshot progress;
+  final int weeklyCompleted;
+  final int weeklyTarget;
+  final int consistencyPercentage;
+  final int daysLeft;
   final VoidCallback onTap;
   final String? linkedCourseBadge;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return FinishXCard(
+    return FinishXWaveCard(
       onTap: onTap,
-      padding: const EdgeInsets.all(FinishXSpacing.md),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'My Active Journey',
-                style: textTheme.labelSmall?.copyWith(
-                  color: const Color(0xFFA8C1B8),
-                  fontWeight: FontWeight.w500,
+              Expanded(
+                child: Text(
+                  journey.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: FinishXTypography.headingFont,
+                    fontSize: 18.5,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                    height: 1.2,
+                  ),
                 ),
               ),
-              if (linkedCourseBadge != null)
+              if (linkedCourseBadge != null) ...[
+                const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 2.5,
+                    horizontal: 9,
+                    vertical: 4,
                   ),
                   decoration: BoxDecoration(
                     color: FinishXColors.kineticMint.withValues(alpha: 0.16),
                     borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: FinishXColors.kineticMint.withValues(alpha: 0.3),
+                    ),
                   ),
                   child: Text(
                     linkedCourseBadge!,
                     style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 10.5,
                       fontWeight: FontWeight.w700,
                       color: FinishXColors.kineticMint,
                     ),
                   ),
                 ),
+              ],
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            journey.name,
-            style: textTheme.titleLarge?.copyWith(
-              fontFamily: FinishXTypography.headingFont,
-              fontSize: 18,
-              fontWeight: FontWeight.w800,
-              color: FinishXColors.textPrimary,
-            ),
           ),
           const SizedBox(height: 6),
           Row(
@@ -90,30 +98,75 @@ class ActiveJourneyDashboardCard extends StatelessWidget {
               const SizedBox(width: 6),
               Text(
                 '${DateTimeUtils.formatShortDate(journey.startDate)} – ${DateTimeUtils.formatMediumDate(journey.targetCompletionDate)}',
-                style: textTheme.bodySmall?.copyWith(
+                style: const TextStyle(
                   fontSize: 12,
-                  color: const Color(0xFFA8C1B8),
+                  color: Color(0xFFA8C1B8),
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            '${progress.percentage}%',
-            style: const TextStyle(
-              fontFamily: FinishXTypography.headingFont,
-              fontWeight: FontWeight.w800,
-              fontSize: 24,
-              height: 1.0,
-              color: FinishXColors.kineticMint,
-            ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(
+                '${progress.percentage}%',
+                style: const TextStyle(
+                  fontFamily: FinishXTypography.headingFont,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 24,
+                  height: 1.0,
+                  color: FinishXColors.kineticMint,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: FinishXProgressBar(
+                  value: progress.measurableRatio,
+                  height: 8,
+                  trackColor: const Color(0xFF061C19).withValues(alpha: 0.8),
+                  progressColor: FinishXColors.kineticMint,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 7),
-          FinishXProgressBar(
-            value: progress.measurableRatio,
-            height: 8,
-            trackColor: const Color(0xFF061C19).withValues(alpha: 0.85),
-            progressColor: FinishXColors.kineticMint,
+          const SizedBox(height: 14),
+          Container(
+            height: 1,
+            color: Colors.white.withValues(alpha: 0.12),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _HeroStatColumn(
+                  value: '$weeklyCompleted/$weeklyTarget',
+                  label: 'This Week',
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 28,
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+              Expanded(
+                child: _HeroStatColumn(
+                  value: '$consistencyPercentage%',
+                  label: 'Consistency',
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 28,
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+              Expanded(
+                child: _HeroStatColumn(
+                  value: '$daysLeft',
+                  label: 'Days Left',
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -121,7 +174,41 @@ class ActiveJourneyDashboardCard extends StatelessWidget {
   }
 }
 
-/// 2. Next Commitment Hero Card (matching Stitch finishx_home_dashboard design)
+class _HeroStatColumn extends StatelessWidget {
+  const _HeroStatColumn({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            fontFamily: FinishXTypography.headingFont,
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: Colors.white,
+            height: 1.1,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            color: Color(0xFFA8C1B8),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 2. Compact Next Session Bar matching Screenshot 3
 class NextCommitmentHeroCard extends StatelessWidget {
   const NextCommitmentHeroCard({
     super.key,
@@ -130,7 +217,6 @@ class NextCommitmentHeroCard extends StatelessWidget {
     required this.now,
     required this.onStartSession,
     required this.onResumeJourney,
-    required this.onAdjustSchedule,
   });
 
   final Journey journey;
@@ -138,424 +224,165 @@ class NextCommitmentHeroCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onStartSession;
   final VoidCallback onResumeJourney;
-  final VoidCallback onAdjustSchedule;
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    // Case 1: Journey is Paused
     if (journey.status == JourneyStatus.paused) {
-      return FinishXCard(
-        padding: const EdgeInsets.all(FinishXSpacing.lg),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0B231E),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: FinishXColors.kineticMint.withValues(alpha: 0.25),
+          ),
+        ),
+        child: Row(
           children: [
-            FinishXBadge(
-              label:
-                  'JOURNEY PAUSED · ${(journey.pauseReason?.label ?? 'Rest').toUpperCase()}',
-              backgroundColor: FinishXColors.mintSurface,
-              foregroundColor: FinishXColors.kineticMint,
-              icon: Icons.pause_circle_outline_rounded,
+            const Icon(
+              Icons.pause_circle_outline_rounded,
+              color: FinishXColors.kineticMint,
+              size: 22,
             ),
-            const SizedBox(height: FinishXSpacing.md),
-            Text(
-              'Your commitments are safely on hold.',
-              style: textTheme.headlineSmall?.copyWith(
-                color: FinishXColors.textPrimary,
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Text(
+                'Journey paused',
+                style: TextStyle(
+                  fontFamily: FinishXTypography.headingFont,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              'No sessions are marked missed while paused, and your group spot remains yours.',
-              style: textTheme.bodySmall?.copyWith(
-                color: FinishXColors.textSecondary,
-              ),
-            ),
-            const SizedBox(height: FinishXSpacing.md),
-            FinishXPrimaryButton(
-              label: 'Resume Journey',
-              useMintFill: true,
-              icon: Icons.play_arrow_rounded,
+            ElevatedButton.icon(
               onPressed: onResumeJourney,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: FinishXColors.kineticMint,
+                foregroundColor: const Color(0xFF061C19),
+                minimumSize: const Size(0, 36),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(99),
+                ),
+                elevation: 0,
+              ),
+              icon: const Icon(Icons.play_arrow_rounded, size: 17),
+              label: const Text(
+                'Resume',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5),
+              ),
             ),
           ],
         ),
       );
     }
 
-    // Active session details
     final session = nextSession;
     final isInProgress = session?.status == SessionStatus.inProgress;
     final countdown = session != null
         ? DateTimeUtils.formatCountdown(
             session.plannedStartDateTime.difference(now),
           )
-        : 'Ready whenever you are';
+        : 'Ready';
 
-    return FinishXCard(
-      padding: const EdgeInsets.all(FinishXSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    String scheduleLine = 'Ready when you are';
+    if (session != null) {
+      final dayLabel = DateTimeUtils.isSameDay(session.scheduledDate, now)
+          ? 'Today'
+          : DateTimeUtils.weekdayShortName(session.scheduledDate.weekday);
+      final range = DateTimeUtils.formatTimeRange(
+        session.plannedStartHour,
+        session.plannedStartMinute,
+        session.plannedEndHour,
+        session.plannedEndMinute,
+      );
+      scheduleLine = '$dayLabel, $range';
+    }
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0A211D),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: FinishXColors.kineticMint.withValues(alpha: 0.16),
+        ),
+      ),
+      child: Row(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Next Commitment',
-                style: textTheme.titleMedium?.copyWith(
-                  fontFamily: FinishXTypography.headingFont,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: FinishXColors.textPrimary,
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 3.5,
-                ),
-                decoration: BoxDecoration(
-                  color: FinishXColors.kineticMint,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Text(
-                  isInProgress ? 'In Progress' : 'Upcoming',
+          const Icon(
+            Icons.calendar_today_outlined,
+            color: FinishXColors.kineticMint,
+            size: 20,
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  isInProgress ? 'Session In Progress' : 'Next Session',
                   style: const TextStyle(
-                    color: Color(0xFF061C19),
+                    fontFamily: FinishXTypography.headingFont,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    fontSize: 11,
+                    color: Colors.white,
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 1),
+                Text(
+                  scheduleLine,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: Color(0xFFA8C1B8),
+                  ),
+                ),
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-
-          // Compact Horizontal Commitment Details Row matching Stitch screenshot
-          Wrap(
-            spacing: 14,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
-                    Icons.calendar_today_outlined,
-                    size: 14,
-                    color: Color(0xFFA8C1B8),
-                  ),
-                  const SizedBox(width: 5),
                   Text(
-                    session != null
-                        ? DateTimeUtils.formatShortDayDate(
-                            session.scheduledDate,
-                          )
-                        : 'Extra Focus Session',
+                    isInProgress ? 'Active' : countdown,
                     style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: FinishXColors.kineticMint,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  ElevatedButton.icon(
+                    onPressed: onStartSession,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: FinishXColors.kineticMint,
+                      foregroundColor: const Color(0xFF061C19),
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      elevation: 0,
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded, size: 16),
+                    label: Text(
+                      isInProgress ? 'Resume' : 'Start',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ),
                 ],
               ),
-              if (session != null) ...[
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.access_time_rounded,
-                      size: 14,
-                      color: Color(0xFFA8C1B8),
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      DateTimeUtils.formatTimeRange(
-                        session.plannedStartHour,
-                        session.plannedStartMinute,
-                        session.plannedEndHour,
-                        session.plannedEndMinute,
-                      ),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.notifications_none_rounded,
-                      size: 14,
-                      color: Color(0xFFA8C1B8),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      countdown,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-
-          const SizedBox(height: 14),
-
-          // Start Session Button matching Stitch screenshot
-          FinishXPrimaryButton(
-            label: isInProgress ? 'Return to Focus Mode' : 'Start Session',
-            suffixIcon: isInProgress
-                ? Icons.arrow_forward_rounded
-                : Icons.play_arrow_rounded,
-            useMintFill: true,
-            onPressed: onStartSession,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 3. Side-by-Side: This Week Card (matching Screen 8 in mockup)
-class ThisWeekDashboardCard extends StatelessWidget {
-  const ThisWeekDashboardCard({
-    super.key,
-    required this.completedCount,
-    required this.targetCount,
-  });
-
-  final int completedCount;
-  final int targetCount;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return FinishXCard(
-      padding: const EdgeInsets.all(FinishXSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'This Week',
-            style: textTheme.labelSmall?.copyWith(
-              color: FinishXColors.textSecondary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            '$completedCount/$targetCount',
-            style: textTheme.displaySmall?.copyWith(
-              fontSize: 26,
-              fontWeight: FontWeight.w800,
-              color: FinishXColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Sessions',
-            style: textTheme.bodySmall?.copyWith(
-              color: FinishXColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 4. Side-by-Side: Consistency Card (matching Screen 8 in mockup)
-class ConsistencyDashboardCard extends StatelessWidget {
-  const ConsistencyDashboardCard({
-    super.key,
-    required this.consistencyPercentage,
-  });
-
-  final int consistencyPercentage;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return FinishXCard(
-      padding: const EdgeInsets.all(FinishXSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Consistency',
-            style: textTheme.labelSmall?.copyWith(
-              color: FinishXColors.textSecondary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                '$consistencyPercentage%',
-                style: textTheme.displaySmall?.copyWith(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                  color: FinishXColors.textPrimary,
-                ),
-              ),
-              FinishXConsistencyRing(
-                percentage: consistencyPercentage,
-                size: 38,
-                strokeWidth: 4,
-                onDark: true,
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Last 4 weeks',
-            style: textTheme.bodySmall?.copyWith(
-              color: FinishXColors.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 5. Group Summary Card
-class GroupSummaryDashboardCard extends StatelessWidget {
-  const GroupSummaryDashboardCard({
-    super.key,
-    required this.group,
-    required this.health,
-    required this.onViewGroup,
-  });
-
-  final AccountabilityGroup group;
-  final GroupHealthDisplay health;
-  final VoidCallback onViewGroup;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return FinishXCard(
-      onTap: onViewGroup,
-      padding: const EdgeInsets.all(FinishXSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'ACCOUNTABILITY GROUP',
-                style: textTheme.labelSmall?.copyWith(
-                  color: FinishXColors.textSecondary,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              FinishXBadge(
-                label: group.league.label,
-                backgroundColor: FinishXColors.mintSurface,
-                foregroundColor: FinishXColors.kineticMint,
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            group.name,
-            style: textTheme.headlineSmall?.copyWith(
-              color: FinishXColors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: FinishXSpacing.sm),
-          Row(
-            children: [
-              const Icon(
-                Icons.people_outline_rounded,
-                size: 17,
-                color: FinishXColors.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '${group.memberCount} members',
-                style: textTheme.bodySmall?.copyWith(
-                  color: FinishXColors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 16),
-              const Icon(
-                Icons.favorite_border_rounded,
-                size: 17,
-                color: FinishXColors.kineticMint,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Health: ${health.displayLabel}',
-                  overflow: TextOverflow.ellipsis,
-                  style: textTheme.bodySmall?.copyWith(
-                    color: FinishXColors.kineticMint,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: FinishXSpacing.md),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              SizedBox(
-                height: 30,
-                child: Row(
-                  children: group.members.take(5).map((m) {
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: CircleAvatar(
-                        radius: 14,
-                        backgroundColor: m.isCurrentUser
-                            ? FinishXColors.kineticMint
-                            : FinishXColors.cardSurfaceLight,
-                        child: Text(
-                          m.initials,
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: m.isCurrentUser
-                                ? FinishXColors.darkBg
-                                : FinishXColors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: onViewGroup,
-                icon: const Icon(
-                  Icons.arrow_forward_rounded,
-                  size: 16,
-                  color: FinishXColors.kineticMint,
-                ),
-                label: const Text(
-                  'View Group',
-                  style: TextStyle(color: FinishXColors.kineticMint),
-                ),
-              ),
             ],
           ),
         ],
@@ -564,7 +391,7 @@ class GroupSummaryDashboardCard extends StatelessWidget {
   }
 }
 
-/// Supportive Missed Session Banner
+/// Supportive missed-session recovery banner
 class SupportiveMissedSessionBanner extends StatelessWidget {
   const SupportiveMissedSessionBanner({
     super.key,
@@ -588,22 +415,25 @@ class SupportiveMissedSessionBanner extends StatelessWidget {
           Row(
             children: [
               const Icon(
-                Icons.wb_twilight_rounded,
-                size: 19,
-                color: FinishXColors.mutedBrick,
+                Icons.favorite_outline_rounded,
+                size: 18,
+                color: Color(0xFFE9A89F),
               ),
               const SizedBox(width: 8),
-              Text(
-                'MISSED SESSION · ${DateTimeUtils.formatShortDate(missedSession.scheduledDate).toUpperCase()}',
-                style: textTheme.labelSmall?.copyWith(
-                  color: FinishXColors.mutedBrick,
+              Expanded(
+                child: Text(
+                  'Missed session · ${DateTimeUtils.formatShortDayDate(missedSession.scheduledDate)}',
+                  style: textTheme.labelMedium?.copyWith(
+                    color: const Color(0xFFE9A89F),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Text(
-            'One missed session doesn\'t define your journey. The next commitment is what matters.',
+            "One missed session doesn't define your journey. The next commitment is what matters.",
             style: textTheme.bodyMedium?.copyWith(
               color: FinishXColors.textPrimary,
               fontWeight: FontWeight.w500,

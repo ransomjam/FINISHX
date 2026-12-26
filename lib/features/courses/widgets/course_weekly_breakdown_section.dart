@@ -13,10 +13,12 @@ class CourseWeeklyBreakdownSection extends ConsumerWidget {
     super.key,
     required this.course,
     this.showHeader = true,
+    this.compactPlanMode = false,
   });
 
   final FinishXCourse course;
   final bool showHeader;
+  final bool compactPlanMode;
 
   Future<void> _showPromptShareSheet(
     BuildContext context,
@@ -180,11 +182,13 @@ class CourseWeeklyBreakdownSection extends ConsumerWidget {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                'Weekly Breakdown & Milestones',
-                style: TextStyle(
+              Text(
+                compactPlanMode
+                    ? 'Weekly Plan'
+                    : 'Weekly Breakdown & Milestones',
+                style: const TextStyle(
                   fontFamily: FinishXTypography.headingFont,
-                  fontSize: 17,
+                  fontSize: 18,
                   fontWeight: FontWeight.w800,
                   color: Colors.white,
                 ),
@@ -209,49 +213,215 @@ class CourseWeeklyBreakdownSection extends ConsumerWidget {
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          const Text(
-            'Check off each week as you complete it. FinishX automatically generates group discussion prompts for your cohort.',
-            style: TextStyle(
-              fontSize: 12,
-              color: Color(0xFFA8C1B8),
-              height: 1.35,
-            ),
-          ),
-          const SizedBox(height: 14),
-        ],
-
-        for (final week in course.weeklyBreakdowns)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: _WeekBreakdownCard(
-              week: week,
-              isCompleted: progress?.isWeekCompleted(week.weekNumber) ?? false,
-              savedReflection: progress?.weekReflections[week.weekNumber],
-              onToggleComplete: () async {
-                final completed = await notifier.toggleWeekCompleted(
-                  course: course,
-                  week: week,
-                );
-                if (completed && context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        '${week.weekLabel} (${week.progressBoardLabel}) marked complete! Auto-shared prompt to your group.',
-                      ),
-                    ),
-                  );
-                }
-              },
-              onSharePrompt: () => _showPromptShareSheet(
-                context,
-                ref,
-                week,
-                progress?.weekReflections[week.weekNumber],
+          if (!compactPlanMode) ...[
+            const SizedBox(height: 6),
+            const Text(
+              'Check off each week as you complete it. FinishX automatically generates group discussion prompts for your cohort.',
+              style: TextStyle(
+                fontSize: 12,
+                color: Color(0xFFA8C1B8),
+                height: 1.35,
               ),
             ),
-          ),
+          ],
+          const SizedBox(height: 12),
+        ],
+
+        if (compactPlanMode)
+          for (var i = 0; i < course.weeklyBreakdowns.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _CompactWeekPlanRow(
+                week: course.weeklyBreakdowns[i],
+                isCompleted:
+                    progress?.isWeekCompleted(
+                      course.weeklyBreakdowns[i].weekNumber,
+                    ) ??
+                    false,
+                isCurrentHighlight: i == completedCount,
+                onToggleComplete: () async {
+                  final week = course.weeklyBreakdowns[i];
+                  final completed = await notifier.toggleWeekCompleted(
+                    course: course,
+                    week: week,
+                  );
+                  if (completed && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          '${week.weekLabel} (${week.progressBoardLabel}) completed!',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                onOpenDetails: () => _showPromptShareSheet(
+                  context,
+                  ref,
+                  course.weeklyBreakdowns[i],
+                  progress?.weekReflections[
+                    course.weeklyBreakdowns[i].weekNumber
+                  ],
+                ),
+              ),
+            )
+        else
+          for (final week in course.weeklyBreakdowns)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _WeekBreakdownCard(
+                week: week,
+                isCompleted: progress?.isWeekCompleted(week.weekNumber) ?? false,
+                savedReflection: progress?.weekReflections[week.weekNumber],
+                onToggleComplete: () async {
+                  final completed = await notifier.toggleWeekCompleted(
+                    course: course,
+                    week: week,
+                  );
+                  if (completed && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          '${week.weekLabel} (${week.progressBoardLabel}) marked complete! Auto-shared prompt to your group.',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                onSharePrompt: () => _showPromptShareSheet(
+                  context,
+                  ref,
+                  week,
+                  progress?.weekReflections[week.weekNumber],
+                ),
+              ),
+            ),
       ],
+    );
+  }
+}
+
+class _CompactWeekPlanRow extends StatelessWidget {
+  const _CompactWeekPlanRow({
+    required this.week,
+    required this.isCompleted,
+    required this.isCurrentHighlight,
+    required this.onToggleComplete,
+    required this.onOpenDetails,
+  });
+
+  final CourseWeekBreakdown week;
+  final bool isCompleted;
+  final bool isCurrentHighlight;
+  final VoidCallback onToggleComplete;
+  final VoidCallback onOpenDetails;
+
+  @override
+  Widget build(BuildContext context) {
+    final pct = isCompleted ? 100 : 0;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onOpenDetails,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: const Color(0xFF0A211D),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: (isCurrentHighlight || isCompleted)
+                  ? FinishXColors.kineticMint.withValues(alpha: 0.72)
+                  : FinishXColors.kineticMint.withValues(alpha: 0.18),
+              width: (isCurrentHighlight || isCompleted) ? 1.3 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      week.weekLabel,
+                      style: const TextStyle(
+                        fontFamily: FinishXTypography.headingFont,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      week.progressBoardLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFFA8C1B8),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(99),
+                      child: LinearProgressIndicator(
+                        value: isCompleted ? 1.0 : 0.0,
+                        minHeight: 4,
+                        backgroundColor: const Color(0xFF153B35),
+                        valueColor: const AlwaysStoppedAnimation<Color>(
+                          FinishXColors.kineticMint,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              Text(
+                '$pct%',
+                style: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: FinishXColors.kineticMint,
+                ),
+              ),
+              const SizedBox(width: 10),
+              GestureDetector(
+                onTap: onToggleComplete,
+                child: Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    color: isCompleted
+                        ? FinishXColors.kineticMint
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: isCompleted
+                          ? FinishXColors.kineticMint
+                          : const Color(0xFF8FA8A0),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: isCompleted
+                      ? const Icon(
+                          Icons.check_rounded,
+                          size: 15,
+                          color: Color(0xFF061C19),
+                        )
+                      : null,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: Colors.white70,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
