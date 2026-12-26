@@ -9,86 +9,17 @@ import '../../core/theme/finishx_spacing.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
-import '../../domain/enums/app_enums.dart';
-import '../../domain/models/commitment_day.dart';
-import '../../domain/models/commitment_schedule.dart';
+import '../../core/widgets/finishx_empty_state.dart';
 import '../../domain/models/journey_queue_item.dart';
-import '../../domain/models/learning_resource.dart';
 
-/// Journey Queue Screen — exact match to Screen 14 in media_1795599304928_c0a38770.jpg
 class JourneyQueueScreen extends ConsumerWidget {
   const JourneyQueueScreen({super.key});
-
-  static final _defaultSchedule = CommitmentSchedule(
-    id: 'sched_queue_demo',
-    days: const [
-      CommitmentDay(
-        weekday: DateTime.tuesday,
-        startHour: 18,
-        startMinute: 0,
-        endHour: 19,
-        endMinute: 30,
-      ),
-    ],
-    effectiveFrom: DateTime(2027, 1, 1),
-  );
-
-  static final List<JourneyQueueItem> _defaultMockQueue = [
-    JourneyQueueItem(
-      id: 'q_demo_1',
-      userId: 'u_1',
-      name: 'Learn Python',
-      category: JourneyCategory.softwareEngineering,
-      resource: const LearningResource(
-        type: ResourceType.udemy,
-        name: 'Complete Python Bootcamp',
-      ),
-      plannedStartDate: DateTime(2027, 5, 1),
-      targetCompletionDate: DateTime(2028, 4, 30),
-      schedule: _defaultSchedule,
-      status: QueueItemStatus.queued,
-      createdAt: DateTime(2026, 11, 20),
-    ),
-    JourneyQueueItem(
-      id: 'q_demo_2',
-      userId: 'u_1',
-      name: 'Pass AWS Certification',
-      category: JourneyCategory.softwareEngineering,
-      resource: const LearningResource(
-        type: ResourceType.coursera,
-        name: 'AWS Solutions Architect',
-      ),
-      plannedStartDate: DateTime(2027, 5, 1),
-      targetCompletionDate: DateTime(2027, 7, 31),
-      schedule: _defaultSchedule,
-      status: QueueItemStatus.queued,
-      createdAt: DateTime(2026, 11, 21),
-    ),
-    JourneyQueueItem(
-      id: 'q_demo_3',
-      userId: 'u_1',
-      name: 'Write a Book',
-      category: JourneyCategory.personalDevelopment,
-      resource: const LearningResource(
-        type: ResourceType.book,
-        name: 'Nonfiction Book Architecture',
-      ),
-      plannedStartDate: DateTime(2027, 9, 1),
-      targetCompletionDate: DateTime(2027, 12, 31),
-      schedule: _defaultSchedule,
-      status: QueueItemStatus.queued,
-      createdAt: DateTime(2026, 11, 22),
-    ),
-  ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final archiveQueue = ref.watch(archiveQueueControllerProvider);
-    final textTheme = Theme.of(context).textTheme;
-
-    final items = archiveQueue.queue.isNotEmpty
-        ? archiveQueue.queue
-        : _defaultMockQueue;
+    final hasOpenJourney = ref.watch(journeyWorkspaceProvider).hasOpenJourney;
+    final items = archiveQueue.queue;
 
     return Scaffold(
       backgroundColor: FinishXColors.darkBg,
@@ -127,32 +58,47 @@ class JourneyQueueScreen extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      // Subtitle matching mockup Screen 14
-                      Text(
-                        'Plan your next journeys. Only one journey can be active at a time.',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: FinishXColors.textSecondary,
-                        ),
-                      ),
-                      const SizedBox(height: FinishXSpacing.lg),
-
-                      // List of queue cards
-                      ...items.asMap().entries.map((entry) {
-                        final index = entry.key;
-                        final item = entry.value;
-                        final isFirst = index == 0;
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _QueueCard(item: item, isUpcoming: isFirst),
-                        );
-                      }),
+                      if (items.isEmpty)
+                        const FinishXEmptyState(
+                          icon: Icons.layers_outlined,
+                          title: 'Your queue is empty',
+                          description:
+                              'Plan upcoming journeys here while staying focused on one.',
+                        )
+                      else
+                        ...items.asMap().entries.map((entry) {
+                          final index = entry.key;
+                          final item = entry.value;
+                          final isFirst = index == 0;
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _QueueCard(
+                              item: item,
+                              isUpcoming: isFirst,
+                              canStartNow: !hasOpenJourney,
+                              onStart: () async {
+                                await ref
+                                    .read(journeyWorkspaceProvider.notifier)
+                                    .startQueuedJourney(item);
+                                if (context.mounted) {
+                                  context.go('/home');
+                                }
+                              },
+                              onRemove: () async {
+                                await ref
+                                    .read(
+                                      archiveQueueControllerProvider.notifier,
+                                    )
+                                    .removeQueuedJourney(item.id);
+                              },
+                            ),
+                          );
+                        }),
                     ],
                   ),
                 ),
               ),
             ),
-
-            // Bottom Add a Journey Mint Button
             ResponsiveContainer(
               padding: const EdgeInsets.fromLTRB(
                 FinishXSpacing.xl,
@@ -179,10 +125,19 @@ class JourneyQueueScreen extends ConsumerWidget {
 }
 
 class _QueueCard extends StatelessWidget {
-  const _QueueCard({required this.item, required this.isUpcoming});
+  const _QueueCard({
+    required this.item,
+    required this.isUpcoming,
+    required this.canStartNow,
+    required this.onStart,
+    required this.onRemove,
+  });
 
   final JourneyQueueItem item;
   final bool isUpcoming;
+  final bool canStartNow;
+  final VoidCallback onStart;
+  final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -190,86 +145,101 @@ class _QueueCard extends StatelessWidget {
 
     return FinishXCard(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Icon box
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: FinishXColors.kineticMint.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Icon(
-              item.category.icon,
-              color: FinishXColors.kineticMint,
-              size: 22,
-            ),
-          ),
-          const SizedBox(width: 14),
-
-          // Content
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: FinishXColors.kineticMint.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  item.category.icon,
+                  color: FinishXColors.kineticMint,
+                  size: 22,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            item.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
-                      ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isUpcoming
+                                ? FinishXColors.kineticMint.withValues(
+                                    alpha: 0.2,
+                                  )
+                                : FinishXColors.cardSurfaceLight,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: Text(
+                            isUpcoming ? 'Up Next' : 'Queued',
+                            style: TextStyle(
+                              color: isUpcoming
+                                  ? FinishXColors.kineticMint
+                                  : FinishXColors.textSecondary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isUpcoming
-                            ? FinishXColors.kineticMint.withValues(alpha: 0.2)
-                            : FinishXColors.cardSurfaceLight,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        isUpcoming ? 'Upcoming' : 'Planned',
-                        style: TextStyle(
-                          color: isUpcoming
-                              ? FinishXColors.kineticMint
-                              : FinishXColors.textSecondary,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 11,
-                        ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${item.category.label} · ${DateTimeUtils.formatMediumDate(item.plannedStartDate)}',
+                      style: textTheme.bodySmall?.copyWith(
+                        color: FinishXColors.textSecondary,
+                        fontSize: 12,
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  'Start: ${DateTimeUtils.formatMediumDate(item.plannedStartDate)}',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: FinishXColors.textSecondary,
-                    fontSize: 12,
-                  ),
+              ),
+              IconButton(
+                tooltip: 'Remove',
+                onPressed: onRemove,
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 18,
+                  color: FinishXColors.textSecondary,
                 ),
-                Text(
-                  'Target: ${DateTimeUtils.formatMediumDate(item.targetCompletionDate)}',
-                  style: textTheme.bodySmall?.copyWith(
-                    color: FinishXColors.textSecondary,
-                    fontSize: 12,
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
+          if (canStartNow) ...[
+            const SizedBox(height: 12),
+            FinishXSecondaryButton(
+              label: 'Start Now',
+              compact: true,
+              icon: Icons.play_arrow_rounded,
+              onPressed: onStart,
+            ),
+          ],
         ],
       ),
     );

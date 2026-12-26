@@ -20,9 +20,9 @@ abstract interface class AuthRepository {
   Future<void> signOut();
 }
 
-/// Production-ready hybrid authentication repository backed by the live
-/// FinishX Render API (`POST /auth/register`, `POST /auth/login`, `POST /auth/logout`)
-/// with offline-first local persistence fallback.
+/// Production authentication repository backed by the live FinishX Render API
+/// (`POST /auth/register`, `POST /auth/login`, `POST /auth/logout`) with strict
+/// per-account local storage isolation.
 class HybridCloudAuthRepository implements AuthRepository {
   HybridCloudAuthRepository({
     required LocalStorageDataSource storage,
@@ -82,6 +82,26 @@ class HybridCloudAuthRepository implements AuthRepository {
         final tokensJson = data?['tokens'] as Map<String, dynamic>?;
 
         if (userJson != null && tokensJson != null) {
+          final incomingUserId =
+              (userJson['id'] as String?) ?? IdGenerator.next('usr');
+          final previousUserId = _storage.readString(
+            LocalStorageDataSource.keyLastUserId,
+          );
+          final existing = getCurrentUser();
+
+          // Always wipe previous account's local state when switching accounts
+          // or signing in cleanly after sign-out.
+          if (existing == null ||
+              previousUserId == null ||
+              previousUserId != incomingUserId) {
+            await _storage.clearUserScopedData();
+          } else {
+            await _storage.writeDateTime(
+              LocalStorageDataSource.keyPreviousLastActive,
+              existing.lastActiveAt,
+            );
+          }
+
           final access = tokensJson['accessToken'] as String?;
           final refresh = tokensJson['refreshToken'] as String?;
           if (access != null && refresh != null) {
@@ -89,16 +109,8 @@ class HybridCloudAuthRepository implements AuthRepository {
           }
 
           final now = DateTime.now();
-          final existing = getCurrentUser();
-          if (existing != null) {
-            await _storage.writeDateTime(
-              LocalStorageDataSource.keyPreviousLastActive,
-              existing.lastActiveAt,
-            );
-          }
-
           final user = User(
-            id: (userJson['id'] as String?) ?? IdGenerator.next('usr'),
+            id: incomingUserId,
             name:
                 (userJson['name'] as String?) ??
                 (userJson['fullName'] as String?) ??
@@ -112,6 +124,10 @@ class HybridCloudAuthRepository implements AuthRepository {
             isDemoAccount: false,
           );
 
+          await _storage.writeString(
+            LocalStorageDataSource.keyLastUserId,
+            user.id,
+          );
           await _storage.writeObject(
             LocalStorageDataSource.keyCurrentUser,
             user.toJson(),
@@ -119,9 +135,7 @@ class HybridCloudAuthRepository implements AuthRepository {
           return user;
         }
       } on ApiException catch (e) {
-        // Surface real server errors (e.g. 401 Invalid credentials, 409 Email taken)
         if (!e.isNetworkError) rethrow;
-        // If device is offline, fall through to local persistence below
       }
     }
 
@@ -145,9 +159,7 @@ class HybridCloudAuthRepository implements AuthRepository {
           '/users/profile',
           body: {'fullName': displayName.trim()},
         );
-      } catch (_) {
-        // Offline-first: local change persisted
-      }
+      } catch (_) {}
     }
     return updated;
   }
@@ -166,16 +178,16 @@ class HybridCloudAuthRepository implements AuthRepository {
             if (_api.refreshToken != null) 'refreshToken': _api.refreshToken,
           },
         );
-      } catch (_) {
-        // Best-effort remote revoke
-      }
+      } catch (_) {}
     }
     await _api.clearTokens();
-    await _localFallback.signOut();
+    await _storage.clearUserScopedData();
+    await _storage.writeString(LocalStorageDataSource.keyLastUserId, null);
   }
 }
 
-/// Development/Demo authentication implementation backed by local storage.
+/// Offline / local fallback authentication repository with strict per-account
+/// isolation so switching accounts never shows old account data.
 class LocalDemoAuthRepository implements AuthRepository {
   LocalDemoAuthRepository(this._storage);
 
@@ -207,13 +219,18 @@ class LocalDemoAuthRepository implements AuthRepository {
     final now = DateTime.now();
     final existing = getCurrentUser();
     final trimmedName = displayName.trim().isEmpty
-        ? 'Alex Mercer'
+        ? 'Finisher'
         : displayName.trim();
     final trimmedEmail = email.trim().isEmpty
-        ? '${trimmedName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '.')}@demo.finishx.app'
-        : email.trim();
+        ? '${trimmedName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '.')}@finishx.app'
+        : email.trim().toLowerCase();
 
-    if (existing != null) {
+    final isDifferentAccount =
+        existing == null || existing.email.toLowerCase() != trimmedEmail;
+
+    if (isDifferentAccount) {
+      await _storage.clearUserScopedData();
+    } else {
       await _storage.writeDateTime(
         LocalStorageDataSource.keyPreviousLastActive,
         existing.lastActiveAt,
@@ -221,15 +238,16 @@ class LocalDemoAuthRepository implements AuthRepository {
     }
 
     final user = User(
-      id: existing?.id ?? IdGenerator.next('usr'),
+      id: isDifferentAccount ? IdGenerator.next('usr') : existing.id,
       name: trimmedName,
       email: trimmedEmail,
       authProvider: provider,
-      createdAt: existing?.createdAt ?? now,
+      createdAt: isDifferentAccount ? now : existing.createdAt,
       lastActiveAt: now,
-      isDemoAccount: true,
+      isDemoAccount: false,
     );
 
+    await _storage.writeString(LocalStorageDataSource.keyLastUserId, user.id);
     await _storage.writeObject(
       LocalStorageDataSource.keyCurrentUser,
       user.toJson(),
@@ -271,6 +289,7 @@ class LocalDemoAuthRepository implements AuthRepository {
 
   @override
   Future<void> signOut() async {
-    await _storage.writeObject(LocalStorageDataSource.keyCurrentUser, null);
+    await _storage.clearUserScopedData();
+    await _storage.writeString(LocalStorageDataSource.keyLastUserId, null);
   }
 }

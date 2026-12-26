@@ -3,13 +3,43 @@ import '../../domain/enums/app_enums.dart';
 import '../../domain/models/accountability_group.dart';
 import '../../domain/models/feed_activity.dart';
 import '../../domain/models/feed_reaction.dart';
+import '../../domain/models/group_member.dart';
+import '../../domain/models/group_message.dart';
 import '../../domain/models/user.dart';
-import '../datasources/demo_seed_datasource.dart';
+import '../datasources/finishx_api_client.dart';
 import '../datasources/local_storage_datasource.dart';
+
+class GroupDetailsBundle {
+  const GroupDetailsBundle({
+    required this.group,
+    required this.feed,
+    required this.messages,
+  });
+
+  final AccountabilityGroup group;
+  final List<FeedActivity> feed;
+  final List<GroupMessage> messages;
+}
 
 abstract interface class GroupRepository {
   AccountabilityGroup? getAssignedGroup();
   List<FeedActivity> getGroupFeed();
+  List<GroupMessage> getGroupMessages();
+
+  Future<GroupDetailsBundle?> refreshMyGroup();
+  Future<List<AccountabilityGroup>> discoverGroups({
+    JourneyCategory? category,
+    String? search,
+  });
+  Future<GroupDetailsBundle> fetchGroupDetails(String groupId);
+  Future<GroupDetailsBundle> joinGroup(String groupId);
+  Future<List<GroupMessage>> sendMessage({
+    required String groupId,
+    required String content,
+    required User user,
+    required DateTime now,
+  });
+
   Future<AccountabilityGroup> assignGroupForCategory({
     required JourneyCategory category,
     required User user,
@@ -28,15 +58,17 @@ abstract interface class GroupRepository {
   });
 }
 
-class LocalDemoGroupRepository implements GroupRepository {
-  LocalDemoGroupRepository({
+/// Real cloud-backed Accountability Group repository using the FinishX Render
+/// API (`/api/v1/groups/*`) with clean local cache and ZERO fake/mock members.
+class HybridCloudGroupRepository implements GroupRepository {
+  HybridCloudGroupRepository({
     required LocalStorageDataSource storage,
-    DemoSeedDataSource demoSeed = const DemoSeedDataSource(),
+    required FinishXApiClient apiClient,
   }) : _storage = storage,
-       _demoSeed = demoSeed;
+       _api = apiClient;
 
   final LocalStorageDataSource _storage;
-  final DemoSeedDataSource _demoSeed;
+  final FinishXApiClient _api;
 
   @override
   AccountabilityGroup? getAssignedGroup() {
@@ -57,29 +89,189 @@ class LocalDemoGroupRepository implements GroupRepository {
   }
 
   @override
+  List<GroupMessage> getGroupMessages() {
+    final items =
+        _storage
+            .readList(LocalStorageDataSource.keyGroupMessages)
+            .map(GroupMessage.fromJson)
+            .toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    return items;
+  }
+
+  @override
+  Future<GroupDetailsBundle?> refreshMyGroup() async {
+    if (!_api.hasSessionTokens) {
+      final cached = getAssignedGroup();
+      if (cached == null) return null;
+      return GroupDetailsBundle(
+        group: cached,
+        feed: getGroupFeed(),
+        messages: getGroupMessages(),
+      );
+    }
+
+    try {
+      final res = await _api.get('/groups/my', authenticated: true);
+      final data = res['data'];
+      if (data == null || data is! Map<String, dynamic>) {
+        return null;
+      }
+      final bundle = _parseGroupBundle(data);
+      await _persistActiveBundle(bundle);
+      return bundle;
+    } catch (_) {
+      final cached = getAssignedGroup();
+      if (cached == null) return null;
+      return GroupDetailsBundle(
+        group: cached,
+        feed: getGroupFeed(),
+        messages: getGroupMessages(),
+      );
+    }
+  }
+
+  @override
+  Future<List<AccountabilityGroup>> discoverGroups({
+    JourneyCategory? category,
+    String? search,
+  }) async {
+    if (!_api.hasSessionTokens) {
+      final cached = getAssignedGroup();
+      return cached != null ? [cached] : const [];
+    }
+
+    final params = <String, String>{};
+    if (category != null) {
+      params['category'] = _toApiCategory(category);
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      params['search'] = search.trim();
+    }
+    final query = params.isEmpty
+        ? ''
+        : '?${params.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+
+    final res = await _api.get('/groups/discover$query', authenticated: true);
+    final rawList = res['data'] as List<dynamic>? ?? const [];
+    return rawList
+        .whereType<Map<String, dynamic>>()
+        .map(_parseGroupSummary)
+        .toList();
+  }
+
+  @override
+  Future<GroupDetailsBundle> fetchGroupDetails(String groupId) async {
+    final res = await _api.get('/groups/$groupId', authenticated: true);
+    final data = res['data'] as Map<String, dynamic>;
+    return _parseGroupBundle(data);
+  }
+
+  @override
+  Future<GroupDetailsBundle> joinGroup(String groupId) async {
+    final res = await _api.post('/groups/$groupId/join', authenticated: true);
+    final data = res['data'] as Map<String, dynamic>;
+    final bundle = _parseGroupBundle(data);
+    await _persistActiveBundle(bundle);
+    return bundle;
+  }
+
+  @override
+  Future<List<GroupMessage>> sendMessage({
+    required String groupId,
+    required String content,
+    required User user,
+    required DateTime now,
+  }) async {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return getGroupMessages();
+
+    if (_api.hasSessionTokens) {
+      try {
+        final res = await _api.post(
+          '/groups/$groupId/messages',
+          body: {'content': trimmed},
+          authenticated: true,
+        );
+        final data = res['data'] as Map<String, dynamic>?;
+        if (data != null) {
+          final created = GroupMessage.fromJson(data);
+          final current = getGroupMessages();
+          final updated = [...current, created];
+          if (getAssignedGroup()?.id == groupId) {
+            await _storage.writeList(
+              LocalStorageDataSource.keyGroupMessages,
+              updated.map((m) => m.toJson()).toList(),
+            );
+          }
+          return updated;
+        }
+      } catch (_) {
+        // Fall through to local append if offline
+      }
+    }
+
+    final localMsg = GroupMessage(
+      id: IdGenerator.next('msg'),
+      groupId: groupId,
+      userId: user.id,
+      senderName: user.name,
+      senderFirstName: user.firstName,
+      content: trimmed,
+      createdAt: now,
+      isCurrentUser: true,
+    );
+    final updated = [...getGroupMessages(), localMsg];
+    if (getAssignedGroup()?.id == groupId) {
+      await _storage.writeList(
+        LocalStorageDataSource.keyGroupMessages,
+        updated.map((m) => m.toJson()).toList(),
+      );
+    }
+    return updated;
+  }
+
+  @override
   Future<AccountabilityGroup> assignGroupForCategory({
     required JourneyCategory category,
     required User user,
     required DateTime now,
   }) async {
-    final existing = getAssignedGroup();
-    if (existing != null && existing.category == category) {
-      return existing;
+    // Try fetching the real server-assigned group first (created automatically on POST /journeys)
+    final remote = await refreshMyGroup();
+    if (remote != null) {
+      return remote.group;
     }
 
-    final group = _demoSeed.buildSampleGroupForCategory(
+    // Offline / local fallback: create a real solo group containing ONLY this user (zero fake members)
+    final soloGroup = AccountabilityGroup(
+      id: 'grp_${category.name}_local',
+      name: '${category.label} Group #1',
+      description: 'Active ${category.label.toLowerCase()} accountability circle.',
       category: category,
-      currentUser: user,
-      now: now,
+      memberCount: 1,
+      league: LeagueTier.foundation,
+      sampleHealthScore: 100,
+      members: [
+        GroupMember(
+          id: user.id,
+          displayName: user.name,
+          initials: user.initials,
+          joinedAt: now,
+          isCurrentUser: true,
+        ),
+      ],
+      isMember: true,
+      isDemoGroup: false,
     );
-    final seedFeed = _demoSeed.buildInitialFeedForGroup(group: group, now: now);
 
-    await _storage.writeObject(LocalStorageDataSource.keyGroup, group.toJson());
-    await _storage.writeList(
-      LocalStorageDataSource.keyFeed,
-      seedFeed.map((f) => f.toJson()).toList(),
+    await _storage.writeObject(
+      LocalStorageDataSource.keyGroup,
+      soloGroup.toJson(),
     );
-    return group;
+    await _storage.writeList(LocalStorageDataSource.keyFeed, const []);
+    await _storage.writeList(LocalStorageDataSource.keyGroupMessages, const []);
+    return soloGroup;
   }
 
   @override
@@ -92,6 +284,33 @@ class LocalDemoGroupRepository implements GroupRepository {
   }) async {
     final group = getAssignedGroup();
     if (group == null) return getGroupFeed();
+
+    if (_api.hasSessionTokens && !group.id.endsWith('_local')) {
+      try {
+        final res = await _api.post(
+          '/groups/${group.id}/activities',
+          body: {
+            'type': _toApiActivityType(type),
+            'message': message,
+            if (detailText != null && detailText.isNotEmpty)
+              'detailText': detailText,
+          },
+          authenticated: true,
+        );
+        final data = res['data'] as Map<String, dynamic>?;
+        if (data != null) {
+          final created = _parseFeedActivity(data);
+          final updated = [created, ...getGroupFeed()];
+          await _storage.writeList(
+            LocalStorageDataSource.keyFeed,
+            updated.map((e) => e.toJson()).toList(),
+          );
+          return updated;
+        }
+      } catch (_) {
+        // Offline-first local fallback
+      }
+    }
 
     final current = getGroupFeed();
     final activity = FeedActivity(
@@ -139,6 +358,208 @@ class LocalDemoGroupRepository implements GroupRepository {
       LocalStorageDataSource.keyFeed,
       updated.map((e) => e.toJson()).toList(),
     );
+
+    if (_api.hasSessionTokens && !activityId.startsWith('feed_')) {
+      try {
+        await _api.post(
+          '/groups/activities/$activityId/react',
+          body: {'reactionType': _toApiReactionType(reactionType)},
+          authenticated: true,
+        );
+      } catch (_) {
+        // Keep optimistic local reaction
+      }
+    }
     return updated;
   }
+
+  Future<void> _persistActiveBundle(GroupDetailsBundle bundle) async {
+    await _storage.writeObject(
+      LocalStorageDataSource.keyGroup,
+      bundle.group.toJson(),
+    );
+    await _storage.writeList(
+      LocalStorageDataSource.keyFeed,
+      bundle.feed.map((f) => f.toJson()).toList(),
+    );
+    await _storage.writeList(
+      LocalStorageDataSource.keyGroupMessages,
+      bundle.messages.map((m) => m.toJson()).toList(),
+    );
+  }
+
+  GroupDetailsBundle _parseGroupBundle(Map<String, dynamic> data) {
+    final group = _parseGroupSummary(data);
+    final rawFeed = data['feed'] as List<dynamic>? ?? const [];
+    final feed = rawFeed
+        .whereType<Map<String, dynamic>>()
+        .map(_parseFeedActivity)
+        .toList();
+    final rawMessages = data['messages'] as List<dynamic>? ?? const [];
+    final messages = rawMessages
+        .whereType<Map<String, dynamic>>()
+        .map(GroupMessage.fromJson)
+        .toList();
+    return GroupDetailsBundle(group: group, feed: feed, messages: messages);
+  }
+
+  AccountabilityGroup _parseGroupSummary(Map<String, dynamic> data) {
+    final rawMembers = data['members'] as List<dynamic>? ?? const [];
+    final members = rawMembers.whereType<Map<String, dynamic>>().map((m) {
+      final name = (m['name'] as String?) ?? (m['firstName'] as String?) ?? 'Member';
+      final initials = _initialsFor(name);
+      return GroupMember(
+        id: (m['id'] as String?) ?? '',
+        displayName: name,
+        initials: initials,
+        joinedAt:
+            DateTime.tryParse((m['joinedAt'] as String?) ?? '') ??
+            DateTime.now(),
+        isCurrentUser: (m['isCurrentUser'] as bool?) ?? false,
+      );
+    }).toList();
+
+    final recentFeed = (data['recentFeed'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(_parseFeedActivity)
+        .toList();
+
+    final recentMessages = (data['recentMessages'] as List<dynamic>? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(GroupMessage.fromJson)
+        .toList();
+
+    return AccountabilityGroup(
+      id: (data['id'] as String?) ?? '',
+      name: (data['name'] as String?) ?? 'FinishX Group',
+      description: data['description'] as String?,
+      category: _fromApiCategory(data['category'] as String?),
+      memberCount: (data['memberCount'] as int?) ?? members.length,
+      league: _fromApiLeague(data['league'] as String?),
+      sampleHealthScore: (data['healthScore'] as int?) ?? 100,
+      members: members,
+      isMember: (data['isMember'] as bool?) ?? true,
+      messageCount: (data['messageCount'] as int?) ?? recentMessages.length,
+      activityCount: (data['activityCount'] as int?) ?? recentFeed.length,
+      recentFeed: recentFeed,
+      recentMessages: recentMessages,
+      isDemoGroup: false,
+    );
+  }
+
+  FeedActivity _parseFeedActivity(Map<String, dynamic> json) {
+    final actorName =
+        (json['actorName'] as String?) ??
+        (json['actorFullName'] as String?) ??
+        'Member';
+    final rawReactions = json['reactions'] as List<dynamic>? ?? const [];
+    final reactions = rawReactions.isEmpty
+        ? const [
+            FeedReaction(type: ReactionType.applause, count: 0),
+            FeedReaction(type: ReactionType.fire, count: 0),
+            FeedReaction(type: ReactionType.strength, count: 0),
+            FeedReaction(type: ReactionType.celebration, count: 0),
+          ]
+        : rawReactions.whereType<Map<String, dynamic>>().map((r) {
+            return FeedReaction(
+              type: _fromApiReactionType(r['type'] as String?),
+              count: (r['count'] as int?) ?? 0,
+              reactedByCurrentUser:
+                  (r['reactedByCurrentUser'] as bool?) ?? false,
+            );
+          }).toList();
+
+    return FeedActivity(
+      id: (json['id'] as String?) ?? '',
+      groupId: (json['groupId'] as String?) ?? '',
+      actorName: actorName,
+      actorInitials: _initialsFor(actorName),
+      type: _fromApiActivityType(json['type'] as String?),
+      message: (json['message'] as String?) ?? '',
+      detailText: json['detailText'] as String?,
+      createdAt:
+          DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
+          DateTime.now(),
+      isCurrentUser: (json['isCurrentUser'] as bool?) ?? false,
+      reactions: reactions,
+    );
+  }
+
+  String _initialsFor(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'FX';
+    if (parts.length == 1) {
+      final w = parts.first;
+      return w.substring(0, w.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+
+  String _toApiCategory(JourneyCategory c) => switch (c) {
+    JourneyCategory.dataScience => 'DATA_SCIENCE',
+    JourneyCategory.softwareEngineering => 'SOFTWARE_ENGINEERING',
+    JourneyCategory.cybersecurity => 'CYBERSECURITY',
+    JourneyCategory.productManagement => 'PRODUCT_MANAGEMENT',
+    JourneyCategory.marketing => 'MARKETING',
+    JourneyCategory.entrepreneurship => 'ENTREPRENEURSHIP',
+    JourneyCategory.personalDevelopment => 'PERSONAL_DEVELOPMENT',
+    JourneyCategory.languages => 'LANGUAGES',
+    JourneyCategory.fitness => 'FITNESS',
+    JourneyCategory.other => 'OTHER',
+  };
+
+  JourneyCategory _fromApiCategory(String? raw) => switch (raw) {
+    'DATA_SCIENCE' => JourneyCategory.dataScience,
+    'SOFTWARE_ENGINEERING' => JourneyCategory.softwareEngineering,
+    'CYBERSECURITY' => JourneyCategory.cybersecurity,
+    'PRODUCT_MANAGEMENT' => JourneyCategory.productManagement,
+    'MARKETING' => JourneyCategory.marketing,
+    'ENTREPRENEURSHIP' => JourneyCategory.entrepreneurship,
+    'PERSONAL_DEVELOPMENT' => JourneyCategory.personalDevelopment,
+    'LANGUAGES' => JourneyCategory.languages,
+    'FITNESS' => JourneyCategory.fitness,
+    _ => JourneyCategory.other,
+  };
+
+  LeagueTier _fromApiLeague(String? raw) => switch (raw) {
+    'MOMENTUM' => LeagueTier.momentum,
+    'RESOLUTE' => LeagueTier.resolute,
+    'VANGUARD' => LeagueTier.vanguard,
+    'SUMMIT' => LeagueTier.summit,
+    _ => LeagueTier.foundation,
+  };
+
+  String _toApiActivityType(FeedActivityType t) => switch (t) {
+    FeedActivityType.sessionCompleted => 'SESSION_COMPLETED',
+    FeedActivityType.consistencyStreak => 'CONSISTENCY_STREAK',
+    FeedActivityType.weeklyCommitmentCompleted => 'WEEKLY_COMMITMENT_COMPLETED',
+    FeedActivityType.progressShared => 'PROGRESS_SHARED',
+    FeedActivityType.journeyCompleted => 'JOURNEY_COMPLETED',
+  };
+
+  FeedActivityType _fromApiActivityType(String? raw) => switch (raw) {
+    'SESSION_COMPLETED' => FeedActivityType.sessionCompleted,
+    'CONSISTENCY_STREAK' => FeedActivityType.consistencyStreak,
+    'WEEKLY_COMMITMENT_COMPLETED' => FeedActivityType.weeklyCommitmentCompleted,
+    'JOURNEY_COMPLETED' => FeedActivityType.journeyCompleted,
+    _ => FeedActivityType.progressShared,
+  };
+
+  String _toApiReactionType(ReactionType r) => switch (r) {
+    ReactionType.applause => 'APPLAUSE',
+    ReactionType.fire => 'FIRE',
+    ReactionType.strength => 'STRENGTH',
+    ReactionType.celebration => 'CELEBRATION',
+  };
+
+  ReactionType _fromApiReactionType(String? raw) => switch (raw) {
+    'APPLAUSE' => ReactionType.applause,
+    'STRENGTH' => ReactionType.strength,
+    'CELEBRATION' => ReactionType.celebration,
+    _ => ReactionType.fire,
+  };
 }

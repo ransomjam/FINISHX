@@ -148,6 +148,7 @@ model User {
   journeyUpdates        JourneyUpdate[]
   weeklyReflections     WeeklyReflection[]
   groupMemberships      GroupMember[]
+  groupMessages         GroupMessage[]
   feedActivities        FeedActivity[]
   feedReactions         FeedReaction[]
   notifications         Notification[]
@@ -304,18 +305,35 @@ model JourneyUpdate {
 model AccountabilityGroup {
   id           String            @id @default(cuid())
   name         String
+  description  String?
   category     JourneyCategory
   league       LeagueTier        @default(FOUNDATION)
-  healthScore  Int               @default(80)
-  maxMembers   Int               @default(20)
+  healthScore  Int               @default(100)
+  maxMembers   Int               @default(30)
+  isPublic     Boolean           @default(true)
   createdAt    DateTime          @default(now())
   updatedAt    DateTime          @updatedAt
 
   members      GroupMember[]
+  messages     GroupMessage[]
   feed         FeedActivity[]
   journeys     Journey[]
 
   @@index([category])
+  @@index([isPublic])
+}
+
+model GroupMessage {
+  id        String              @id @default(cuid())
+  groupId   String
+  group     AccountabilityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  content   String
+  createdAt DateTime            @default(now())
+
+  @@index([groupId, createdAt])
+  @@index([userId])
 }
 
 model GroupMember {

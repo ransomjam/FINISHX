@@ -18,6 +18,8 @@ class LocalStorageDataSource {
   static const String keyQueue = 'fx_journey_queue_v1';
   static const String keyGroup = 'fx_assigned_group_v1';
   static const String keyFeed = 'fx_group_feed_v1';
+  static const String keyGroupMessages = 'fx_group_messages_v1';
+  static const String keyLastUserId = 'fx_last_user_id_v1';
   static const String keyNotifications = 'fx_notifications_v1';
   static const String keyPendingSyncOps = 'fx_pending_sync_ops_v1';
   static const String keyOfflineMode = 'fx_offline_mode_v1';
@@ -86,6 +88,35 @@ class LocalStorageDataSource {
       return;
     }
     await _prefs.setString(key, value);
+  }
+
+  /// Clears all account-scoped local state so switching accounts on the same
+  /// device never leaks journeys, groups, courses, or notifications from a
+  /// previous user.
+  Future<void> clearUserScopedData() async {
+    const userScopedKeys = [
+      keyCurrentUser,
+      keyPreviousLastActive,
+      keyOpenJourney,
+      keySessions,
+      keyReflections,
+      keyUpdates,
+      keyWeeklyReflections,
+      keyArchives,
+      keyQueue,
+      keyGroup,
+      keyFeed,
+      keyGroupMessages,
+      keyNotifications,
+      keyPendingSyncOps,
+      keyLastLocalSave,
+      keyLastRemoteSync,
+      keyCourseProgress,
+      keyRecentCourseIds,
+    ];
+    for (final key in userScopedKeys) {
+      await _prefs.remove(key);
+    }
   }
 
   Future<void> clearAll() async {

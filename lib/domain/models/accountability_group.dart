@@ -1,5 +1,7 @@
 import '../enums/app_enums.dart';
+import 'feed_activity.dart';
 import 'group_member.dart';
+import 'group_message.dart';
 
 class AccountabilityGroup {
   const AccountabilityGroup({
@@ -10,30 +12,53 @@ class AccountabilityGroup {
     required this.league,
     required this.sampleHealthScore,
     required this.members,
-    this.isDemoGroup = true,
+    this.description,
+    this.isMember = true,
+    this.messageCount = 0,
+    this.activityCount = 0,
+    this.recentFeed = const [],
+    this.recentMessages = const [],
+    this.isDemoGroup = false,
   });
 
   final String id;
   final String name;
+  final String? description;
   final JourneyCategory category;
   final int memberCount;
   final LeagueTier league;
-
-  /// Demo-only sample value. Real Group Health calculation is intentionally
-  /// isolated in ProgressMetricsService pending authoritative product rules.
   final int sampleHealthScore;
   final List<GroupMember> members;
+  final bool isMember;
+  final int messageCount;
+  final int activityCount;
+  final List<FeedActivity> recentFeed;
+  final List<GroupMessage> recentMessages;
   final bool isDemoGroup;
 
-  AccountabilityGroup copyWith({int? memberCount, List<GroupMember>? members}) {
+  AccountabilityGroup copyWith({
+    int? memberCount,
+    List<GroupMember>? members,
+    bool? isMember,
+    int? messageCount,
+    int? activityCount,
+    List<FeedActivity>? recentFeed,
+    List<GroupMessage>? recentMessages,
+  }) {
     return AccountabilityGroup(
       id: id,
       name: name,
+      description: description,
       category: category,
       memberCount: memberCount ?? this.memberCount,
       league: league,
       sampleHealthScore: sampleHealthScore,
       members: members ?? this.members,
+      isMember: isMember ?? this.isMember,
+      messageCount: messageCount ?? this.messageCount,
+      activityCount: activityCount ?? this.activityCount,
+      recentFeed: recentFeed ?? this.recentFeed,
+      recentMessages: recentMessages ?? this.recentMessages,
       isDemoGroup: isDemoGroup,
     );
   }
@@ -41,11 +66,15 @@ class AccountabilityGroup {
   Map<String, dynamic> toJson() => {
     'id': id,
     'name': name,
+    'description': description,
     'category': category.name,
     'memberCount': memberCount,
     'league': league.name,
     'sampleHealthScore': sampleHealthScore,
     'members': members.map((m) => m.toJson()).toList(),
+    'isMember': isMember,
+    'messageCount': messageCount,
+    'activityCount': activityCount,
     'isDemoGroup': isDemoGroup,
   };
 
@@ -53,6 +82,7 @@ class AccountabilityGroup {
       AccountabilityGroup(
         id: json['id'] as String,
         name: json['name'] as String,
+        description: json['description'] as String?,
         category: JourneyCategory.values.byName(json['category'] as String),
         memberCount: json['memberCount'] as int,
         league: LeagueTier.values.byName(json['league'] as String),
@@ -60,6 +90,9 @@ class AccountabilityGroup {
         members: (json['members'] as List<dynamic>? ?? [])
             .map((e) => GroupMember.fromJson(e as Map<String, dynamic>))
             .toList(),
-        isDemoGroup: json['isDemoGroup'] as bool? ?? true,
+        isMember: json['isMember'] as bool? ?? true,
+        messageCount: json['messageCount'] as int? ?? 0,
+        activityCount: json['activityCount'] as int? ?? 0,
+        isDemoGroup: json['isDemoGroup'] as bool? ?? false,
       );
 }

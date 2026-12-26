@@ -10,14 +10,18 @@ abstract interface class RemoteSyncDataSource {
   bool get isConfigured;
 
   /// Attempts to push pending operations to a configured remote backend.
-  /// Returns true only when confirmed by a real remote server.
   Future<bool> pushOperations(List<PendingSyncOperation> operations);
 
-  /// Best-effort sync of a newly created journey to the backend API.
-  Future<void> syncJourneyCreated(
+  /// Creates the journey on the backend API (which also auto-assigns a real
+  /// accountability group) and returns the created payload when online.
+  Future<Map<String, dynamic>?> syncJourneyCreated(
     Journey journey,
     List<CommitmentDay> commitmentDays,
   );
+
+  /// Fetches the authenticated user's dashboard snapshot (`GET /dashboard`)
+  /// so signing into an account on any device hydrates that account's real data.
+  Future<Map<String, dynamic>?> fetchDashboardSnapshot();
 
   /// Registers a Firebase Cloud Messaging device token with the backend.
   Future<bool> registerDeviceToken(String token);
@@ -60,17 +64,16 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
       await _api.post('/sync/events', body: payload, authenticated: true);
       return true;
     } catch (_) {
-      // Offline or auth error: return false so operations remain queued safely
       return false;
     }
   }
 
   @override
-  Future<void> syncJourneyCreated(
+  Future<Map<String, dynamic>?> syncJourneyCreated(
     Journey journey,
     List<CommitmentDay> commitmentDays,
   ) async {
-    if (!isConfigured || !_api.hasSessionTokens) return;
+    if (!isConfigured || !_api.hasSessionTokens) return null;
     try {
       final categoryMap = <String, String>{
         'dataScience': 'DATA_SCIENCE',
@@ -94,7 +97,7 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
         'other': 'OTHER',
       };
 
-      await _api.post(
+      final res = await _api.post(
         '/journeys',
         body: {
           'name': journey.name,
@@ -127,8 +130,20 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
         },
         authenticated: true,
       );
+      return res['data'] as Map<String, dynamic>?;
     } catch (_) {
-      // Offline-first: local journey remains authoritative and queued
+      return null;
+    }
+  }
+
+  @override
+  Future<Map<String, dynamic>?> fetchDashboardSnapshot() async {
+    if (!isConfigured || !_api.hasSessionTokens) return null;
+    try {
+      final res = await _api.get('/dashboard', authenticated: true);
+      return res['data'] as Map<String, dynamic>?;
+    } catch (_) {
+      return null;
     }
   }
 
@@ -153,7 +168,7 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
   }
 }
 
-/// Default implementation used until a real remote API is configured.
+/// Default implementation used in offline unit tests.
 class UnconfiguredRemoteSyncDataSource implements RemoteSyncDataSource {
   const UnconfiguredRemoteSyncDataSource();
 
@@ -166,10 +181,13 @@ class UnconfiguredRemoteSyncDataSource implements RemoteSyncDataSource {
   }
 
   @override
-  Future<void> syncJourneyCreated(
+  Future<Map<String, dynamic>?> syncJourneyCreated(
     Journey journey,
     List<CommitmentDay> commitmentDays,
-  ) async {}
+  ) async => null;
+
+  @override
+  Future<Map<String, dynamic>?> fetchDashboardSnapshot() async => null;
 
   @override
   Future<bool> registerDeviceToken(String token) async => false;

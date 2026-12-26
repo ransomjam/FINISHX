@@ -149,13 +149,6 @@ class ProgressMetricsService {
   }
 
   GroupHealthDisplay evaluateGroupHealth(AccountabilityGroup group) {
-    if (group.isDemoGroup) {
-      return GroupHealthDisplay(
-        scorePercentage: group.sampleHealthScore,
-        isSampleDemoValue: true,
-        displayLabel: '${group.sampleHealthScore}% · Sample',
-      );
-    }
     return GroupHealthDisplay(
       scorePercentage: group.sampleHealthScore,
       isSampleDemoValue: false,

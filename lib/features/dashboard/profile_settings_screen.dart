@@ -5,10 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../application/providers/app_providers.dart';
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
-import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
-import '../../core/widgets/finishx_sync_banner.dart';
 
 class ProfileSettingsScreen extends ConsumerStatefulWidget {
   const ProfileSettingsScreen({super.key});
@@ -59,7 +57,14 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Profile & Settings')),
+      backgroundColor: FinishXColors.darkBg,
+      appBar: AppBar(
+        backgroundColor: FinishXColors.darkBg,
+        title: const Text(
+          'Profile & Settings',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+        ),
+      ),
       body: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.only(bottom: FinishXSpacing.xxl),
@@ -72,12 +77,12 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                     child: Row(
                       children: [
                         CircleAvatar(
-                          radius: 28,
-                          backgroundColor: FinishXColors.forestInk,
+                          radius: 26,
+                          backgroundColor: FinishXColors.cardSurfaceLight,
                           child: Text(
                             user.initials,
                             style: const TextStyle(
-                              fontSize: 18,
+                              fontSize: 17,
                               fontWeight: FontWeight.w800,
                               color: FinishXColors.kineticMint,
                             ),
@@ -88,12 +93,17 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(user.name, style: textTheme.headlineSmall),
-                              Text(user.email, style: textTheme.bodySmall),
-                              const SizedBox(height: 4),
                               Text(
-                                'Signed in via ${user.authProvider.label}${user.isDemoAccount ? ' (Local Demo)' : ''}',
-                                style: textTheme.labelSmall,
+                                user.name,
+                                style: textTheme.headlineSmall?.copyWith(
+                                  color: Colors.white,
+                                ),
+                              ),
+                              Text(
+                                user.email,
+                                style: textTheme.bodySmall?.copyWith(
+                                  color: FinishXColors.textSecondary,
+                                ),
                               ),
                             ],
                           ),
@@ -101,14 +111,15 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                         IconButton(
                           tooltip: 'Edit name',
                           onPressed: () => _editName(user.name),
-                          icon: const Icon(Icons.edit_outlined),
+                          icon: const Icon(
+                            Icons.edit_outlined,
+                            color: FinishXColors.kineticMint,
+                          ),
                         ),
                       ],
                     ),
                   ),
                 const SizedBox(height: FinishXSpacing.lg),
-                Text('PLANNING & REFLECTION', style: textTheme.labelSmall),
-                const SizedBox(height: FinishXSpacing.xs),
                 FinishXCard(
                   padding: EdgeInsets.zero,
                   child: Column(
@@ -116,49 +127,49 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                       ListTile(
                         leading: const Icon(
                           Icons.layers_outlined,
-                          color: FinishXColors.forestInk,
+                          color: FinishXColors.kineticMint,
                         ),
-                        title: const Text('Journey Queue'),
+                        title: const Text(
+                          'Journey Queue',
+                          style: TextStyle(color: Colors.white),
+                        ),
                         subtitle: Text(
                           queueCount == 0
-                              ? 'Plan upcoming journeys while staying focused on one'
-                              : '$queueCount planned ${queueCount == 1 ? 'journey' : 'journeys'} waiting',
+                              ? 'No queued journeys'
+                              : '$queueCount queued',
+                          style: const TextStyle(
+                            color: FinishXColors.textSecondary,
+                          ),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: FinishXColors.textSecondary,
+                        ),
                         onTap: () => context.push('/queue'),
                       ),
                       const Divider(height: 1),
                       ListTile(
                         leading: const Icon(
                           Icons.auto_stories_outlined,
-                          color: FinishXColors.forestInk,
+                          color: FinishXColors.kineticMint,
                         ),
-                        title: const Text('Weekly Check-In'),
-                        subtitle: const Text(
-                          'Complete or review Sunday weekly reflections',
+                        title: const Text(
+                          'Weekly Check-In',
+                          style: TextStyle(color: Colors.white),
                         ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
+                        trailing: const Icon(
+                          Icons.chevron_right_rounded,
+                          color: FinishXColors.textSecondary,
+                        ),
                         onTap: () => context.push('/weekly-checkin'),
                       ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: FinishXSpacing.lg),
-                Text('OFFLINE & SYNCHRONISATION', style: textTheme.labelSmall),
-                const SizedBox(height: FinishXSpacing.xs),
-                FinishXCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      FinishXSyncPill(status: sync),
-                      const SizedBox(height: FinishXSpacing.sm),
+                      const Divider(height: 1),
                       SwitchListTile.adaptive(
-                        contentPadding: EdgeInsets.zero,
                         activeTrackColor: FinishXColors.forestInk,
                         activeThumbColor: FinishXColors.kineticMint,
-                        title: const Text('Offline Mode'),
-                        subtitle: const Text(
-                          'Sessions, reflections, and updates continue working locally offline.',
+                        title: const Text(
+                          'Offline Mode',
+                          style: TextStyle(color: Colors.white),
                         ),
                         value: sync.isOfflineMode,
                         onChanged: (val) {
@@ -166,27 +177,6 @@ class _ProfileSettingsScreenState extends ConsumerState<ProfileSettingsScreen> {
                               .read(syncControllerProvider.notifier)
                               .toggleOfflineMode(val);
                         },
-                      ),
-                      const Divider(),
-                      const SizedBox(height: 6),
-                      Text(
-                        'Pending local changes: ${sync.pendingOperationsCount}',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: FinishXColors.carbon,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      if (sync.lastLocalSaveAt != null)
-                        Text(
-                          'Last saved on device: ${DateTimeUtils.formatMediumDate(sync.lastLocalSaveAt!)}',
-                          style: textTheme.bodySmall,
-                        ),
-                      const SizedBox(height: 6),
-                      Text(
-                        sync.isRemoteBackendConfigured
-                            ? 'Remote cloud sync active.'
-                            : 'Remote backend not configured — changes remain safely persisted on device and queued for sync once connected.',
-                        style: textTheme.bodySmall,
                       ),
                     ],
                   ),

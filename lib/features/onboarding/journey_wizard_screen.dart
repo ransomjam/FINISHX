@@ -50,7 +50,7 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
 
   Future<void> _submitWizard() async {
     final draft = ref.read(journeyWizardProvider);
-    if (!draft.canContinueFromStep(6)) return;
+    if (!draft.canContinueFromStep(JourneyWizardDraft.totalSteps - 1)) return;
 
     setState(() => _isSaving = true);
     try {
@@ -70,7 +70,7 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
 
       if (draft.isQueueMode || hasOpen) {
         await workspaceCtrl.enqueueFutureJourney(
-          name: draft.journeyName,
+          name: draft.journeyName.trim(),
           category: draft.category,
           resource: draft.learningResource,
           plannedStartDate: draft.startDate,
@@ -78,17 +78,10 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
           commitmentDays: draft.orderedCommitmentDays,
         );
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              '"${draft.journeyName.trim()}" added to your Journey Queue.',
-            ),
-          ),
-        );
         context.go('/queue');
       } else {
         await workspaceCtrl.createAndSignJourney(
-          name: draft.journeyName,
+          name: draft.journeyName.trim(),
           category: draft.category,
           resource: draft.learningResource,
           startDate: draft.startDate,
@@ -96,7 +89,8 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
           commitmentDays: draft.orderedCommitmentDays,
         );
         if (!mounted) return;
-        context.go('/group-welcome');
+        // Go straight to Dashboard — group, category & timeline are auto-assigned
+        context.go('/home');
       }
     } catch (e) {
       if (!mounted) return;
@@ -113,27 +107,13 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
     final draft = ref.watch(journeyWizardProvider);
     final notifier = ref.read(journeyWizardProvider.notifier);
     final canContinue = draft.canContinueFromStep(draft.stepIndex);
-    final stepFraction = (draft.stepIndex + 1) / 7.0;
+    final isLastStep = draft.stepIndex == JourneyWizardDraft.totalSteps - 1;
+    final stepFraction = (draft.stepIndex + 1) / JourneyWizardDraft.totalSteps;
 
-    final stepTitle = switch (draft.stepIndex) {
-      0 => 'Create Your Journey',
-      1 => 'Choose Category',
-      2 => 'Learning Resource',
-      3 => 'Journey Timeline',
-      4 => 'Commitment Days',
-      5 => 'Commitment Schedule',
-      _ => 'Review & Sign',
-    };
-
-    final stepContent = switch (draft.stepIndex) {
-      0 => const WizardStepName(),
-      1 => const WizardStepCategory(),
-      2 => const WizardStepResource(),
-      3 => const WizardStepTimeline(),
-      4 => const WizardStepDays(),
-      5 => const WizardStepSchedule(),
-      _ => const WizardStepConfirmation(),
-    };
+    final stepTitle = draft.stepIndex == 0 ? 'New Journey' : 'Schedule';
+    final stepContent = draft.stepIndex == 0
+        ? const WizardStepNameAndCourse()
+        : const WizardStepScheduleAndCommit();
 
     return Scaffold(
       backgroundColor: FinishXColors.darkBg,
@@ -174,7 +154,7 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
               ),
             ),
             Text(
-              'Step ${draft.stepIndex + 1} of 7',
+              'Step ${draft.stepIndex + 1} of ${JourneyWizardDraft.totalSteps}',
               style: const TextStyle(
                 fontSize: 12,
                 color: FinishXColors.textSecondary,
@@ -205,7 +185,7 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
                 padding: const EdgeInsets.only(bottom: FinishXSpacing.xxl),
                 child: ResponsiveContainer(
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
+                    duration: const Duration(milliseconds: 200),
                     child: KeyedSubtree(
                       key: ValueKey(draft.stepIndex),
                       child: stepContent,
@@ -243,19 +223,19 @@ class _JourneyWizardScreenState extends ConsumerState<JourneyWizardScreen> {
                       Expanded(
                         flex: 3,
                         child: FinishXPrimaryButton(
-                          label: draft.stepIndex == 6
+                          label: isLastStep
                               ? (draft.isQueueMode
-                                    ? 'Save to Journey Queue'
-                                    : 'Sign Commitment')
+                                    ? 'Add to Queue'
+                                    : 'Commit & Start')
                               : 'Continue',
                           useMintFill: true,
-                          icon: draft.stepIndex == 6
-                              ? Icons.draw_rounded
+                          icon: isLastStep
+                              ? Icons.check_rounded
                               : Icons.arrow_forward_rounded,
                           isLoading: _isSaving,
                           onPressed: canContinue
                               ? () {
-                                  if (draft.stepIndex < 6) {
+                                  if (!isLastStep) {
                                     notifier.nextStep();
                                   } else {
                                     _submitWizard();

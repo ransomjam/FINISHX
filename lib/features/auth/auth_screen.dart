@@ -107,27 +107,33 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     }
   }
 
-  Future<void> _promptDemoIdentityAndSignIn(AuthProviderType provider) async {
-    final nameCtrl = TextEditingController(text: 'Jordan Ellis');
-    final confirmedName = await showDialog<String>(
+  Future<void> _promptProviderIdentityAndSignIn(
+    AuthProviderType provider,
+  ) async {
+    final nameCtrl = TextEditingController();
+    final emailCtrl = TextEditingController();
+    final result = await showDialog<({String name, String email})>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Continue with ${provider.label}'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Your profile will be set up with local demo persistence.',
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-            const SizedBox(height: FinishXSpacing.md),
             TextField(
               controller: nameCtrl,
               textCapitalization: TextCapitalization.words,
               decoration: const InputDecoration(
-                labelText: 'Your display name',
-                hintText: 'e.g. Jordan Ellis',
+                labelText: 'Full name',
+                hintText: 'Your name',
+              ),
+            ),
+            const SizedBox(height: FinishXSpacing.sm),
+            TextField(
+              controller: emailCtrl,
+              keyboardType: TextInputType.emailAddress,
+              decoration: const InputDecoration(
+                labelText: 'Email',
+                hintText: 'you@example.com',
               ),
             ),
           ],
@@ -138,27 +144,24 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(minimumSize: const Size(120, 44)),
-            onPressed: () => Navigator.of(ctx).pop(
-              nameCtrl.text.trim().isEmpty
-                  ? 'Jordan Ellis'
-                  : nameCtrl.text.trim(),
-            ),
+            style: ElevatedButton.styleFrom(minimumSize: const Size(110, 42)),
+            onPressed: () {
+              final n = nameCtrl.text.trim();
+              final e = emailCtrl.text.trim();
+              if (n.isEmpty || !e.contains('@')) return;
+              Navigator.of(ctx).pop((name: n, email: e));
+            },
             child: const Text('Continue'),
           ),
         ],
       ),
     );
 
-    if (confirmedName != null && mounted) {
-      final sanitized = confirmedName.toLowerCase().replaceAll(
-        RegExp(r'[^a-z0-9]+'),
-        '.',
-      );
+    if (result != null && mounted) {
       await _authenticateWithProvider(
         provider,
-        name: confirmedName,
-        email: '$sanitized@${provider.name}.demo.finishx',
+        name: result.name,
+        email: result.email,
       );
     }
   }
@@ -393,7 +396,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   iconWidget: const _GoogleGIcon(),
                   onPressed: _isSubmitting
                       ? null
-                      : () => _promptDemoIdentityAndSignIn(
+                      : () => _promptProviderIdentityAndSignIn(
                           AuthProviderType.google,
                         ),
                 ),
@@ -410,7 +413,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ),
                   onPressed: _isSubmitting
                       ? null
-                      : () => _promptDemoIdentityAndSignIn(
+                      : () => _promptProviderIdentityAndSignIn(
                           AuthProviderType.apple,
                         ),
                 ),
@@ -442,7 +445,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             textCapitalization: TextCapitalization.words,
                             decoration: const InputDecoration(
                               labelText: 'Full name',
-                              hintText: 'Alex Mercer',
+                              hintText: 'Your name',
                               prefixIcon: Icon(Icons.person_outline_rounded),
                             ),
                             validator: (val) {

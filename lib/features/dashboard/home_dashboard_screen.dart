@@ -96,6 +96,7 @@ class HomeDashboardScreen extends ConsumerWidget {
               await ref
                   .read(journeyWorkspaceProvider.notifier)
                   .reconcileTimeline();
+              await ref.read(groupControllerProvider.notifier).refreshMyGroup();
             },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),

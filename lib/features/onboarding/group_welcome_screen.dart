@@ -8,7 +8,6 @@ import '../../core/theme/finishx_spacing.dart';
 import '../../core/widgets/finishx_buttons.dart';
 import '../../core/widgets/finishx_card.dart';
 
-/// Group Welcome Screen — exact reproduction of Screen 7 in media_1795599304928_c0a38770.jpg
 class GroupWelcomeScreen extends ConsumerWidget {
   const GroupWelcomeScreen({super.key});
 
@@ -48,8 +47,6 @@ class GroupWelcomeScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       const SizedBox(height: FinishXSpacing.xl),
-
-                      // Emerald circle emblem with group avatars icon
                       Container(
                         width: 88,
                         height: 88,
@@ -62,15 +59,6 @@ class GroupWelcomeScreen extends ConsumerWidget {
                             ),
                             width: 2,
                           ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: FinishXColors.kineticMint.withValues(
-                                alpha: 0.2,
-                              ),
-                              blurRadius: 24,
-                              spreadRadius: 2,
-                            ),
-                          ],
                         ),
                         child: const Icon(
                           Icons.groups_2_rounded,
@@ -78,9 +66,7 @@ class GroupWelcomeScreen extends ConsumerWidget {
                           size: 44,
                         ),
                       ),
-
                       const SizedBox(height: FinishXSpacing.xl),
-
                       Text(
                         'Welcome to\n${group.name}',
                         textAlign: TextAlign.center,
@@ -90,10 +76,7 @@ class GroupWelcomeScreen extends ConsumerWidget {
                           height: 1.25,
                         ),
                       ),
-
                       const SizedBox(height: FinishXSpacing.xxl),
-
-                      // 3 stats columns: 8 Members, League II, 81% Group Health
                       FinishXCard(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 16,
@@ -113,11 +96,14 @@ class GroupWelcomeScreen extends ConsumerWidget {
                               height: 38,
                               color: FinishXColors.cardBorder,
                             ),
-                            const Expanded(
+                            Expanded(
                               child: _StatColumn(
                                 icon: Icons.military_tech_outlined,
                                 label: 'League',
-                                value: 'League II',
+                                value: group.league.label.replaceFirst(
+                                  ' League',
+                                  '',
+                                ),
                               ),
                             ),
                             Container(
@@ -125,28 +111,14 @@ class GroupWelcomeScreen extends ConsumerWidget {
                               height: 38,
                               color: FinishXColors.cardBorder,
                             ),
-                            const Expanded(
+                            Expanded(
                               child: _StatColumn(
                                 icon: Icons.bar_chart_rounded,
-                                label: 'Group Health',
-                                value: '81%',
+                                label: 'Health',
+                                value: '${group.sampleHealthScore}%',
                               ),
                             ),
                           ],
-                        ),
-                      ),
-
-                      const SizedBox(height: FinishXSpacing.xl),
-
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          "You're now part of a supportive community, focused on showing up and finishing together.",
-                          textAlign: TextAlign.center,
-                          style: textTheme.bodyMedium?.copyWith(
-                            color: FinishXColors.textSecondary,
-                            height: 1.45,
-                          ),
                         ),
                       ),
                     ],
@@ -154,8 +126,6 @@ class GroupWelcomeScreen extends ConsumerWidget {
                 ),
               ),
             ),
-
-            // Bottom CTA
             ResponsiveContainer(
               padding: const EdgeInsets.fromLTRB(
                 FinishXSpacing.xl,
@@ -164,7 +134,7 @@ class GroupWelcomeScreen extends ConsumerWidget {
                 FinishXSpacing.lg,
               ),
               child: FinishXPrimaryButton(
-                label: 'Continue to Dashboard',
+                label: 'Go to Dashboard',
                 useMintFill: true,
                 suffixIcon: Icons.arrow_forward_rounded,
                 onPressed: () => context.go('/home'),

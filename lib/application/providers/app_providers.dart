@@ -14,6 +14,7 @@ import '../../domain/models/accountability_group.dart';
 import '../../domain/models/app_notification.dart';
 import '../../domain/models/commitment_day.dart';
 import '../../domain/models/feed_activity.dart';
+import '../../domain/models/group_message.dart';
 import '../../domain/models/journey.dart';
 import '../../domain/models/journey_archive.dart';
 import '../../domain/models/journey_queue_item.dart';
@@ -27,6 +28,7 @@ import '../../domain/models/weekly_reflection.dart';
 import '../../domain/services/commitment_calculator.dart';
 import '../../domain/services/journey_rules_service.dart';
 import '../../domain/services/progress_metrics_service.dart';
+import 'courses_provider.dart';
 
 // --- Infrastructure & Services ---
 
@@ -93,7 +95,10 @@ final syncRepositoryProvider = Provider<SyncRepository>((ref) {
 });
 
 final groupRepositoryProvider = Provider<GroupRepository>((ref) {
-  return LocalDemoGroupRepository(storage: ref.watch(localStorageProvider));
+  return HybridCloudGroupRepository(
+    storage: ref.watch(localStorageProvider),
+    apiClient: ref.watch(apiClientProvider),
+  );
 });
 
 final journeyRepositoryProvider = Provider<JourneyRepository>((ref) {
@@ -136,24 +141,40 @@ class AuthState {
 }
 
 class AuthController extends StateNotifier<AuthState> {
-  AuthController(this._repo, this._rules, this._clock, this._pushService)
+  AuthController(this._ref)
     : super(
         AuthState(
-          user: _repo.getCurrentUser(),
-          isExternalAuthConfigured: _repo.isExternalAuthConfigured,
-          showWelcomeBackBanner: _rules.shouldShowWelcomeBack(
-            previousLastActiveAt:
-                _repo.getPreviousLastActiveAt() ??
-                _repo.getCurrentUser()?.lastActiveAt,
-            now: _clock(),
-          ),
+          user: _ref.read(authRepositoryProvider).getCurrentUser(),
+          isExternalAuthConfigured: _ref
+              .read(authRepositoryProvider)
+              .isExternalAuthConfigured,
+          showWelcomeBackBanner: _ref
+              .read(journeyRulesServiceProvider)
+              .shouldShowWelcomeBack(
+                previousLastActiveAt:
+                    _ref
+                        .read(authRepositoryProvider)
+                        .getPreviousLastActiveAt() ??
+                    _ref.read(authRepositoryProvider).getCurrentUser()?.lastActiveAt,
+                now: _ref.read(clockProvider)(),
+              ),
         ),
       );
 
-  final AuthRepository _repo;
-  final JourneyRulesService _rules;
-  final DateTime Function() _clock;
-  final PushNotificationService _pushService;
+  final Ref _ref;
+
+  AuthRepository get _repo => _ref.read(authRepositoryProvider);
+  JourneyRulesService get _rules => _ref.read(journeyRulesServiceProvider);
+  DateTime _now() => _ref.read(clockProvider)();
+
+  void _reloadAllAccountScopedControllers() {
+    _ref.read(journeyWorkspaceProvider.notifier).reloadFromStorage();
+    _ref.read(groupControllerProvider.notifier).reload();
+    _ref.read(archiveQueueControllerProvider.notifier).reload(clearLatest: true);
+    _ref.read(notificationsControllerProvider.notifier).reload();
+    _ref.read(coursesControllerProvider.notifier).reloadFromStorage();
+    _ref.read(syncControllerProvider.notifier).refresh();
+  }
 
   Future<User> signIn({
     required AuthProviderType provider,
@@ -162,7 +183,7 @@ class AuthController extends StateNotifier<AuthState> {
     String? password,
     bool isSignIn = false,
   }) async {
-    final prevActive = _repo.getCurrentUser()?.lastActiveAt;
+    final prevUser = _repo.getCurrentUser();
     final user = await _repo.signInWithProvider(
       provider: provider,
       displayName: displayName,
@@ -170,16 +191,41 @@ class AuthController extends StateNotifier<AuthState> {
       password: password,
       isSignIn: isSignIn,
     );
+
+    final sameUser = prevUser != null && prevUser.id == user.id;
+
     state = AuthState(
       user: user,
       isExternalAuthConfigured: _repo.isExternalAuthConfigured,
-      showWelcomeBackBanner: _rules.shouldShowWelcomeBack(
-        previousLastActiveAt: prevActive,
-        now: _clock(),
-      ),
+      showWelcomeBackBanner: sameUser
+          ? _rules.shouldShowWelcomeBack(
+              previousLastActiveAt: prevUser.lastActiveAt,
+              now: _now(),
+            )
+          : false,
     );
-    // Non-blocking: register Android/iOS FCM token with Render backend
-    _pushService.initAndSyncToken();
+
+    // Immediately reset in-memory state so no old account data can leak
+    _reloadAllAccountScopedControllers();
+
+    // Hydrate this account's real journey & group from Render backend if available
+    final snapshot = await _ref
+        .read(remoteSyncDataSourceProvider)
+        .fetchDashboardSnapshot();
+    if (snapshot != null) {
+      await _ref
+          .read(journeyRepositoryProvider)
+          .hydrateFromDashboardSnapshot(
+            snapshot: snapshot,
+            userId: user.id,
+            now: _now(),
+          );
+      _ref.read(journeyWorkspaceProvider.notifier).reloadFromStorage();
+    }
+    await _ref.read(groupControllerProvider.notifier).refreshMyGroup();
+
+    // Register FCM push token for the signed-in user (non-blocking)
+    _ref.read(pushNotificationServiceProvider).initAndSyncToken();
     return user;
   }
 
@@ -195,16 +241,12 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> signOut() async {
     await _repo.signOut();
     state = state.copyWith(clearUser: true, showWelcomeBackBanner: false);
+    _reloadAllAccountScopedControllers();
   }
 }
 
 final authControllerProvider = StateNotifierProvider<AuthController, AuthState>(
-  (ref) => AuthController(
-    ref.watch(authRepositoryProvider),
-    ref.watch(journeyRulesServiceProvider),
-    ref.watch(clockProvider),
-    ref.watch(pushNotificationServiceProvider),
-  ),
+  (ref) => AuthController(ref),
 );
 
 // --- 2. Sync Controller ---
@@ -232,21 +274,41 @@ final syncControllerProvider =
       (ref) => SyncController(ref.watch(syncRepositoryProvider)),
     );
 
-// --- 3. Group & Community Feed Controller ---
+// --- 3. Group & Community Feed + Chat Controller ---
 
 class GroupCommunityState {
-  const GroupCommunityState({required this.group, required this.feed});
+  const GroupCommunityState({
+    required this.group,
+    required this.feed,
+    required this.messages,
+    this.discoveredGroups = const [],
+    this.isRefreshing = false,
+    this.isDiscoverLoading = false,
+  });
 
   final AccountabilityGroup? group;
   final List<FeedActivity> feed;
+  final List<GroupMessage> messages;
+  final List<AccountabilityGroup> discoveredGroups;
+  final bool isRefreshing;
+  final bool isDiscoverLoading;
 
   GroupCommunityState copyWith({
     AccountabilityGroup? group,
+    bool clearGroup = false,
     List<FeedActivity>? feed,
+    List<GroupMessage>? messages,
+    List<AccountabilityGroup>? discoveredGroups,
+    bool? isRefreshing,
+    bool? isDiscoverLoading,
   }) {
     return GroupCommunityState(
-      group: group ?? this.group,
+      group: clearGroup ? null : (group ?? this.group),
       feed: feed ?? this.feed,
+      messages: messages ?? this.messages,
+      discoveredGroups: discoveredGroups ?? this.discoveredGroups,
+      isRefreshing: isRefreshing ?? this.isRefreshing,
+      isDiscoverLoading: isDiscoverLoading ?? this.isDiscoverLoading,
     );
   }
 }
@@ -257,6 +319,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
         GroupCommunityState(
           group: _repo.getAssignedGroup(),
           feed: _repo.getGroupFeed(),
+          messages: _repo.getGroupMessages(),
         ),
       );
 
@@ -266,7 +329,94 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     state = GroupCommunityState(
       group: _repo.getAssignedGroup(),
       feed: _repo.getGroupFeed(),
+      messages: _repo.getGroupMessages(),
+      discoveredGroups: const [],
     );
+  }
+
+  Future<void> refreshMyGroup() async {
+    state = state.copyWith(isRefreshing: true);
+    try {
+      final bundle = await _repo.refreshMyGroup();
+      if (bundle != null) {
+        state = state.copyWith(
+          group: bundle.group,
+          feed: bundle.feed,
+          messages: bundle.messages,
+          isRefreshing: false,
+        );
+      } else {
+        state = state.copyWith(
+          group: _repo.getAssignedGroup(),
+          feed: _repo.getGroupFeed(),
+          messages: _repo.getGroupMessages(),
+          isRefreshing: false,
+        );
+      }
+    } catch (_) {
+      state = state.copyWith(isRefreshing: false);
+    }
+  }
+
+  Future<void> loadDiscoverGroups({
+    JourneyCategory? category,
+    String? search,
+  }) async {
+    state = state.copyWith(isDiscoverLoading: true);
+    try {
+      final list = await _repo.discoverGroups(
+        category: category,
+        search: search,
+      );
+      state = state.copyWith(
+        discoveredGroups: list,
+        isDiscoverLoading: false,
+      );
+    } catch (_) {
+      state = state.copyWith(isDiscoverLoading: false);
+    }
+  }
+
+  Future<GroupDetailsBundle> fetchGroupDetails(String groupId) {
+    return _repo.fetchGroupDetails(groupId);
+  }
+
+  Future<AccountabilityGroup> joinGroup(String groupId) async {
+    final bundle = await _repo.joinGroup(groupId);
+    final updatedDiscovered = state.discoveredGroups
+        .map(
+          (g) => g.id == groupId
+              ? g.copyWith(
+                  isMember: true,
+                  memberCount: bundle.group.memberCount,
+                )
+              : g,
+        )
+        .toList();
+    state = state.copyWith(
+      group: bundle.group,
+      feed: bundle.feed,
+      messages: bundle.messages,
+      discoveredGroups: updatedDiscovered,
+    );
+    return bundle.group;
+  }
+
+  Future<void> sendMessage({
+    required String groupId,
+    required String content,
+    required User user,
+    required DateTime now,
+  }) async {
+    final updated = await _repo.sendMessage(
+      groupId: groupId,
+      content: content,
+      user: user,
+      now: now,
+    );
+    if (state.group?.id == groupId) {
+      state = state.copyWith(messages: updated);
+    }
   }
 
   Future<AccountabilityGroup> assignForCategory({
@@ -279,7 +429,11 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       user: user,
       now: now,
     );
-    state = GroupCommunityState(group: group, feed: _repo.getGroupFeed());
+    state = state.copyWith(
+      group: group,
+      feed: _repo.getGroupFeed(),
+      messages: _repo.getGroupMessages(),
+    );
     return group;
   }
 
@@ -334,12 +488,14 @@ class ArchiveAndQueueState {
     List<JourneyArchive>? archives,
     List<JourneyQueueItem>? queue,
     JourneyArchive? latestCompletedArchive,
+    bool clearLatest = false,
   }) {
     return ArchiveAndQueueState(
       archives: archives ?? this.archives,
       queue: queue ?? this.queue,
-      latestCompletedArchive:
-          latestCompletedArchive ?? this.latestCompletedArchive,
+      latestCompletedArchive: clearLatest
+          ? null
+          : (latestCompletedArchive ?? this.latestCompletedArchive),
     );
   }
 }
@@ -355,11 +511,13 @@ class ArchiveQueueController extends StateNotifier<ArchiveAndQueueState> {
 
   final JourneyRepository _journeyRepo;
 
-  void reload({JourneyArchive? latestCompleted}) {
+  void reload({JourneyArchive? latestCompleted, bool clearLatest = false}) {
     state = ArchiveAndQueueState(
       archives: _journeyRepo.getArchives(),
       queue: _journeyRepo.getQueueItems(),
-      latestCompletedArchive: latestCompleted ?? state.latestCompletedArchive,
+      latestCompletedArchive: clearLatest
+          ? null
+          : (latestCompleted ?? state.latestCompletedArchive),
     );
   }
 
@@ -467,6 +625,17 @@ class JourneyWorkspaceController
   JourneyRepository get _repo => _ref.read(journeyRepositoryProvider);
   DateTime _now() => _ref.read(clockProvider)();
 
+  void reloadFromStorage() {
+    final repo = _repo;
+    state = ActiveJourneyWorkspaceState(
+      openJourney: repo.getOpenJourney(),
+      sessions: repo.getSessions(),
+      reflections: repo.getSessionReflections(),
+      updates: repo.getJourneyUpdates(),
+      weeklyReflections: repo.getWeeklyReflections(),
+    );
+  }
+
   void _syncDownstream({JourneyArchive? latestCompleted}) {
     final repo = _repo;
     state = ActiveJourneyWorkspaceState(
@@ -499,14 +668,11 @@ class JourneyWorkspaceController
   }) async {
     final user = _ref.read(authControllerProvider).user;
     if (user == null) {
-      throw StateError('Please sign in before signing a commitment.');
+      throw StateError('Please sign in before starting a journey.');
     }
     final now = _now();
-    final group = await _ref
-        .read(groupControllerProvider.notifier)
-        .assignForCategory(category: category, user: user, now: now);
 
-    final journey = await _repo.createAndSignJourney(
+    final tempJourney = await _repo.createAndSignJourney(
       userId: user.id,
       name: name,
       category: category,
@@ -514,14 +680,22 @@ class JourneyWorkspaceController
       startDate: startDate,
       targetCompletionDate: targetCompletionDate,
       commitmentDays: commitmentDays,
-      groupId: group.id,
+      groupId: '',
       now: now,
     );
+
+    // Sync journey to Render backend first so PostgreSQL auto-assigns a real active group
     await _ref
         .read(remoteSyncDataSourceProvider)
-        .syncJourneyCreated(journey, commitmentDays);
+        .syncJourneyCreated(tempJourney, commitmentDays);
+
+    // Pull the real server-assigned group (or solo local group if offline)
+    await _ref
+        .read(groupControllerProvider.notifier)
+        .assignForCategory(category: category, user: user, now: now);
+
     _syncDownstream();
-    return journey;
+    return _repo.getOpenJourney() ?? tempJourney;
   }
 
   Future<JourneyQueueItem> enqueueFutureJourney({
@@ -554,14 +728,17 @@ class JourneyWorkspaceController
     final user = _ref.read(authControllerProvider).user;
     if (user == null) throw StateError('Please sign in first.');
     final now = _now();
-    final group = await _ref
-        .read(groupControllerProvider.notifier)
-        .assignForCategory(category: item.category, user: user, now: now);
     final journey = await _repo.startQueuedJourney(
       queueItemId: item.id,
-      groupId: group.id,
+      groupId: '',
       now: now,
     );
+    await _ref
+        .read(remoteSyncDataSourceProvider)
+        .syncJourneyCreated(journey, item.schedule.days);
+    await _ref
+        .read(groupControllerProvider.notifier)
+        .assignForCategory(category: item.category, user: user, now: now);
     _syncDownstream();
     return journey;
   }
@@ -585,7 +762,7 @@ class JourneyWorkspaceController
           .publishMilestone(
             user: user,
             type: FeedActivityType.sessionCompleted,
-            message: '${user.firstName} completed their scheduled session.',
+            message: '${user.firstName} completed a focus session on "${journey.name}".',
             now: now,
           );
 

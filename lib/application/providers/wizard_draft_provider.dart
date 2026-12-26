@@ -6,6 +6,7 @@ import '../../domain/models/commitment_day.dart';
 import '../../domain/models/finishx_course.dart';
 import '../../domain/models/learning_resource.dart';
 import '../../domain/services/commitment_calculator.dart';
+import '../../domain/services/journey_auto_planner.dart';
 import 'app_providers.dart';
 
 class JourneyWizardDraft {
@@ -25,7 +26,11 @@ class JourneyWizardDraft {
     required this.daySchedules,
   });
 
-  /// 0 through 6 (7 steps total).
+  /// Fast 2-step flow:
+  /// 0 = What are you finishing? (Free-text custom name OR optional FinishX course)
+  /// 1 = Schedule & Commit (Days + times; category, timeline & group auto-assigned)
+  static const int totalSteps = 2;
+
   final int stepIndex;
   final bool isQueueMode;
   final String journeyName;
@@ -43,21 +48,21 @@ class JourneyWizardDraft {
   factory JourneyWizardDraft.initial(DateTime now, {bool isQueueMode = false}) {
     final today = DateTimeUtils.dateOnly(now);
     final defaultStart = isQueueMode
-        ? today.add(const Duration(days: 14))
+        ? today.add(const Duration(days: 7))
         : today;
-    final defaultTarget = defaultStart.add(const Duration(days: 84));
+    final defaultTarget = defaultStart.add(const Duration(days: 60));
     const defaultWeekdays = {
       DateTime.monday,
       DateTime.wednesday,
-      DateTime.saturday,
+      DateTime.friday,
     };
 
     return JourneyWizardDraft(
       stepIndex: 0,
       isQueueMode: isQueueMode,
       journeyName: '',
-      category: JourneyCategory.dataScience,
-      resourceType: ResourceType.coursera,
+      category: JourneyCategory.other,
+      resourceType: ResourceType.other,
       resourceName: '',
       resourceUrl: '',
       startsToday: !isQueueMode,
@@ -68,10 +73,10 @@ class JourneyWizardDraft {
         for (final w in defaultWeekdays)
           w: CommitmentDay(
             weekday: w,
-            startHour: w == DateTime.saturday ? 9 : 19,
+            startHour: 19,
             startMinute: 0,
-            endHour: w == DateTime.saturday ? 11 : 20,
-            endMinute: w == DateTime.saturday ? 0 : 30,
+            endHour: 20,
+            endMinute: 0,
           ),
       },
     );
@@ -108,16 +113,8 @@ class JourneyWizardDraft {
 
   bool canContinueFromStep(int step) {
     return switch (step) {
-      0 => journeyName.trim().length >= 3,
-      1 => true,
-      2 => true,
-      3 => isValidTimeline,
-      4 => selectedWeekdays.isNotEmpty,
-      5 => areAllDayTimesValid,
-      6 =>
-        journeyName.trim().length >= 3 &&
-            isValidTimeline &&
-            areAllDayTimesValid,
+      0 => journeyName.trim().length >= 2,
+      1 => journeyName.trim().length >= 2 && areAllDayTimesValid,
       _ => false,
     };
   }
@@ -172,7 +169,10 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
   }
 
   void applyCourse(FinishXCourse course) {
-    final daysHorizon = (course.estimatedWeeks * 7).clamp(14, 365);
+    final daysHorizon = JourneyAutoPlanner.inferDurationDays(
+      course.title,
+      course: course,
+    );
     final newTarget = state.startDate.add(Duration(days: daysHorizon));
     state = state.copyWith(
       journeyName: course.title,
@@ -186,15 +186,31 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
   }
 
   void clearSelectedCourse() {
-    state = state.copyWith(clearSelectedCourse: true);
+    final inferredCategory = JourneyAutoPlanner.inferCategory(
+      state.journeyName,
+    );
+    final inferredDays = JourneyAutoPlanner.inferDurationDays(
+      state.journeyName,
+    );
+    state = state.copyWith(
+      clearSelectedCourse: true,
+      category: inferredCategory,
+      resourceType: ResourceType.other,
+      resourceName: '',
+      resourceUrl: '',
+      targetCompletionDate: state.startDate.add(Duration(days: inferredDays)),
+    );
   }
 
   void setStep(int step) {
-    state = state.copyWith(stepIndex: step.clamp(0, 6));
+    state = state.copyWith(
+      stepIndex: step.clamp(0, JourneyWizardDraft.totalSteps - 1),
+    );
   }
 
   void nextStep() {
-    if (state.canContinueFromStep(state.stepIndex) && state.stepIndex < 6) {
+    if (state.canContinueFromStep(state.stepIndex) &&
+        state.stepIndex < JourneyWizardDraft.totalSteps - 1) {
       state = state.copyWith(stepIndex: state.stepIndex + 1);
     }
   }
@@ -205,8 +221,19 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
     }
   }
 
+  /// Sets custom journey name and automatically assigns category + timeline.
   void setJourneyName(String value) {
-    state = state.copyWith(journeyName: value);
+    final inferredCategory = state.selectedCourseId != null
+        ? state.category
+        : JourneyAutoPlanner.inferCategory(value);
+    final inferredDays = state.selectedCourseId != null
+        ? state.targetCompletionDate.difference(state.startDate).inDays
+        : JourneyAutoPlanner.inferDurationDays(value);
+    state = state.copyWith(
+      journeyName: value,
+      category: inferredCategory,
+      targetCompletionDate: state.startDate.add(Duration(days: inferredDays)),
+    );
   }
 
   void setCategory(JourneyCategory category) {
@@ -225,47 +252,13 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
     state = state.copyWith(resourceUrl: value);
   }
 
-  void setStartsToday(bool startsToday) {
-    final today = DateTimeUtils.dateOnly(_clock());
-    final newStart = startsToday
-        ? today
-        : (state.startDate.isAfter(today)
-              ? state.startDate
-              : today.add(const Duration(days: 7)));
-    var newTarget = state.targetCompletionDate;
-    if (!newTarget.isAfter(newStart)) {
-      newTarget = newStart.add(const Duration(days: 60));
-    }
-    state = state.copyWith(
-      startsToday: startsToday,
-      startDate: newStart,
-      targetCompletionDate: newTarget,
-    );
-  }
-
-  void setStartDate(DateTime date) {
-    final clean = DateTimeUtils.dateOnly(date);
-    final today = DateTimeUtils.dateOnly(_clock());
-    var newTarget = state.targetCompletionDate;
-    if (!newTarget.isAfter(clean)) {
-      newTarget = clean.add(const Duration(days: 60));
-    }
-    state = state.copyWith(
-      startsToday: DateTimeUtils.isSameDay(clean, today),
-      startDate: clean,
-      targetCompletionDate: newTarget,
-    );
-  }
-
-  void setTargetDate(DateTime date) {
-    state = state.copyWith(targetCompletionDate: DateTimeUtils.dateOnly(date));
-  }
-
   void toggleWeekday(int weekday) {
     final nextSet = Set<int>.from(state.selectedWeekdays);
     final nextMap = Map<int, CommitmentDay>.from(state.daySchedules);
     if (nextSet.contains(weekday)) {
-      nextSet.remove(weekday);
+      if (nextSet.length > 1) {
+        nextSet.remove(weekday);
+      }
     } else {
       nextSet.add(weekday);
       nextMap.putIfAbsent(
@@ -299,12 +292,47 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
           endHour: 20,
           endMinute: 0,
         );
+    final updatedStartHour = startHour ?? current.startHour;
+    final updatedStartMinute = startMinute ?? current.startMinute;
+    var updatedEndHour = endHour ?? current.endHour;
+    var updatedEndMinute = endMinute ?? current.endMinute;
+
+    // Auto-shift end time +1 hour if user picks a start time >= end time
+    if (startHour != null && endHour == null) {
+      final startTotal = updatedStartHour * 60 + updatedStartMinute;
+      final endTotal = updatedEndHour * 60 + updatedEndMinute;
+      if (endTotal <= startTotal) {
+        final nextEnd = (startTotal + 60).clamp(0, 23 * 60 + 59);
+        updatedEndHour = nextEnd ~/ 60;
+        updatedEndMinute = nextEnd % 60;
+      }
+    }
+
     nextMap[weekday] = current.copyWith(
-      startHour: startHour,
-      startMinute: startMinute,
-      endHour: endHour,
-      endMinute: endMinute,
+      startHour: updatedStartHour,
+      startMinute: updatedStartMinute,
+      endHour: updatedEndHour,
+      endMinute: updatedEndMinute,
     );
+    state = state.copyWith(daySchedules: nextMap);
+  }
+
+  void applyTimeToAllDays({
+    required int startHour,
+    required int startMinute,
+    required int endHour,
+    required int endMinute,
+  }) {
+    final nextMap = <int, CommitmentDay>{};
+    for (final w in state.selectedWeekdays) {
+      nextMap[w] = CommitmentDay(
+        weekday: w,
+        startHour: startHour,
+        startMinute: startMinute,
+        endHour: endHour,
+        endMinute: endMinute,
+      );
+    }
     state = state.copyWith(daySchedules: nextMap);
   }
 

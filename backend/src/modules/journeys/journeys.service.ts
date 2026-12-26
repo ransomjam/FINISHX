@@ -1,3 +1,4 @@
+import { JourneyCategory } from '@prisma/client';
 import { prisma } from '../../database/prisma';
 import {
   BadRequestError,
@@ -14,6 +15,38 @@ import {
   ExtendJourneyInput,
   CompleteJourneyInput,
 } from './journeys.schema';
+
+function inferCategoryFromName(name: string): JourneyCategory {
+  const lower = name.toLowerCase();
+  if (/(data|analytics|machine learning|ml\b|ai\b|sql|power bi|tableau|excel|statistics)/.test(lower)) {
+    return 'DATA_SCIENCE';
+  }
+  if (/(code|coding|python|javascript|typescript|flutter|react|aws|cloud|dev|software|web|app|java|rust|golang|backend|frontend|programming)/.test(lower)) {
+    return 'SOFTWARE_ENGINEERING';
+  }
+  if (/(cyber|security|network|ethical hack|pentest|soc\b|infosec|comptia)/.test(lower)) {
+    return 'CYBERSECURITY';
+  }
+  if (/(product|pm\b|agile|scrum|ux\b|ui\b|design|figma)/.test(lower)) {
+    return 'PRODUCT_MANAGEMENT';
+  }
+  if (/(marketing|seo|social media|brand|content|copywriting|ads|sales)/.test(lower)) {
+    return 'MARKETING';
+  }
+  if (/(business|startup|founder|entrepreneur|agency|freelance|saas|finance|invest)/.test(lower)) {
+    return 'ENTREPRENEURSHIP';
+  }
+  if (/(french|spanish|german|japanese|korean|arabic|english|chinese|mandarin|language|ielts|toefl)/.test(lower)) {
+    return 'LANGUAGES';
+  }
+  if (/(gym|fitness|workout|run|running|walk|yoga|weight|exercise|health|swim|cycling|sleep)/.test(lower)) {
+    return 'FITNESS';
+  }
+  if (/(book|read|write|study|exam|meditation|habit|morning|journal|focus|meeting|alarm|routine)/.test(lower)) {
+    return 'PERSONAL_DEVELOPMENT';
+  }
+  return 'OTHER';
+}
 
 function parseDaySchedule(
   d: NonNullable<CreateJourneyInput['schedule']>['days'][number],
@@ -56,29 +89,29 @@ export class JourneysService {
     const isStartingImmediately = !input.forceQueue && !existingActive;
 
     const journeyName = (input.name ?? input.title ?? '').trim();
-    if (journeyName.length < 3) {
-      throw new BadRequestError('Journey name must be at least 3 characters');
+    if (journeyName.length < 2) {
+      throw new BadRequestError('Journey name must be at least 2 characters');
     }
 
-    const startDate = new Date(input.startDate);
+    const now = new Date();
+    const startDate = input.startDate ? new Date(input.startDate) : now;
     const targetRaw = input.targetCompletionDate ?? input.targetDate;
-    if (!targetRaw) {
-      throw new BadRequestError('Target completion date is required');
-    }
-    const targetCompletionDate = new Date(targetRaw);
+    const targetCompletionDate = targetRaw
+      ? new Date(targetRaw)
+      : new Date(startDate.getTime() + 60 * 24 * 60 * 60 * 1000);
 
     if (targetCompletionDate <= startDate) {
       throw new BadRequestError('Target date must be strictly after the start date');
     }
 
-    const now = new Date();
+    const resolvedCategory = input.category ?? inferCategoryFromName(journeyName);
     let initialStatus: 'ACTIVE' | 'SCHEDULED' | 'QUEUED' = 'QUEUED';
 
     if (isStartingImmediately) {
       initialStatus = startDate <= now ? 'ACTIVE' : 'SCHEDULED';
     } else if (!input.forceQueue && existingActive) {
       throw new ConflictError(
-        `You already have an active journey ("${existingActive.name}"). Under FinishX philosophy (One Journey. Full Focus), you must finish or cancel it first, or add this journey to your queue.`
+        `You already have an active journey ("${existingActive.name}"). Finish or cancel it first, or queue this journey.`
       );
     }
 
@@ -87,7 +120,7 @@ export class JourneysService {
         data: {
           userId,
           name: journeyName,
-          category: input.category,
+          category: resolvedCategory,
           resourceName: input.resourceName ?? input.resourceTitle,
           resourceType: input.resourceType,
           resourceUrl: input.resourceUrl || null,

@@ -10,7 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   testWidgets(
-    '7-step Journey Creation Wizard creates journey and opens Group Welcome',
+    'Fast 2-step Journey Creation Wizard accepts custom journey, auto-assigns category/timeline/group, and opens Dashboard',
     (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
@@ -42,58 +42,38 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();
 
-      // Step 1: Journey Name
-      expect(find.text('What journey are you starting?'), findsOneWidget);
-      await tester.tap(find.text('Learn Python'));
+      // Step 1: Any custom journey name (zero limits) + optional course list
+      expect(find.text('What do you want to finish?'), findsOneWidget);
+      expect(find.text('Other / Custom'), findsOneWidget);
+      await tester.enterText(find.byType(TextField).first, 'Learn Python');
       await tester.pumpAndSettle();
       await tester.tap(find.text('Continue'));
       await tester.pumpAndSettle();
 
-      // Step 2: Category
-      expect(find.text('Choose a journey category'), findsOneWidget);
-      await tester.tap(find.text('Software Engineering'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 3: Learning Resource
-      expect(
-        find.text('What resource will you use for this journey?'),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('Continue'));
+      // Step 2: Schedule & Commit (category, timeline & group auto-assigned)
+      expect(find.text('Pick your schedule'), findsOneWidget);
+      expect(find.text('Commit & Start'), findsOneWidget);
+      await tester.tap(find.text('Commit & Start'));
       await tester.pumpAndSettle();
 
-      // Step 4: Timeline
-      expect(find.text('Set your journey timeline'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 5: Commitment Days (defaults preselected Mon/Wed/Sat)
-      expect(find.text('Choose your commitment days'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 6: Schedule
-      expect(find.text('Set your commitment schedule'), findsOneWidget);
-      expect(find.text('WEEKLY SESSIONS'), findsOneWidget);
-      await tester.tap(find.text('Continue'));
-      await tester.pumpAndSettle();
-
-      // Step 7: Commitment Confirmation & Sign Commitment
-      expect(find.text('Review & sign your commitment'), findsOneWidget);
-      expect(find.text('Sign Commitment'), findsOneWidget);
-      await tester.tap(find.text('Sign Commitment'));
-      await tester.pumpAndSettle();
-
-      // Lands on Group Welcome Screen
-      expect(find.textContaining('Software Engineering Group'), findsWidgets);
-      expect(find.text('Continue to Dashboard'), findsOneWidget);
-      await tester.tap(find.text('Continue to Dashboard'));
-      await tester.pumpAndSettle();
-
-      // Dashboard shows signed journey
+      // Lands directly on Dashboard with auto-assigned Software Engineering group
       expect(find.text('Learn Python'), findsOneWidget);
+      final group = container.read(groupControllerProvider).group;
+      expect(group, isNotNull);
+      expect(group!.category, JourneyCategory.softwareEngineering);
+      expect(group.memberCount, 1);
+
+      // Account isolation check: signing into a different account wipes prior account data
+      await container.read(authControllerProvider.notifier).signOut();
+      await container
+          .read(authControllerProvider.notifier)
+          .signIn(
+            provider: AuthProviderType.email,
+            displayName: 'New User',
+            email: 'newuser@example.com',
+          );
+      expect(container.read(journeyWorkspaceProvider).openJourney, isNull);
+      expect(container.read(groupControllerProvider).group, isNull);
     },
   );
 

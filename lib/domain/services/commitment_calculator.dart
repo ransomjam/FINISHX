@@ -63,6 +63,18 @@ class CommitmentCalculator {
       if (!existingKeys.contains(key)) {
         final matchingDay = journey.schedule.dayForWeekday(cursor.weekday);
         if (matchingDay != null) {
+          final slotEnd = DateTime(
+            cursor.year,
+            cursor.month,
+            cursor.day,
+            matchingDay.endHour,
+            matchingDay.endMinute,
+          );
+          // Never fabricate an already-expired session on the day a journey was created
+          if (slotEnd.isBefore(journey.createdAt)) {
+            cursor = DateTime(cursor.year, cursor.month, cursor.day + 1);
+            continue;
+          }
           final status = journey.status == JourneyStatus.paused
               ? SessionStatus.suspended
               : SessionStatus.planned;

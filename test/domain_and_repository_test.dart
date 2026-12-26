@@ -1,3 +1,4 @@
+import 'package:finishx/data/datasources/finishx_api_client.dart';
 import 'package:finishx/data/datasources/local_storage_datasource.dart';
 import 'package:finishx/data/repositories/auth_repository.dart';
 import 'package:finishx/data/repositories/group_repository.dart';
@@ -54,7 +55,10 @@ void main() {
     storage = LocalStorageDataSource(prefs);
     syncRepo = SyncRepository(storage: storage);
     journeyRepo = JourneyRepository(storage: storage, syncRepository: syncRepo);
-    groupRepo = LocalDemoGroupRepository(storage: storage);
+    groupRepo = HybridCloudGroupRepository(
+      storage: storage,
+      apiClient: FinishXApiClient(storage: storage),
+    );
     authRepo = LocalDemoAuthRepository(storage);
   });
 

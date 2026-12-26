@@ -7,14 +7,9 @@ import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_spacing.dart';
 import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/finishx_card.dart';
-import '../../domain/enums/app_enums.dart';
-import '../../domain/models/commitment_day.dart';
-import '../../domain/models/commitment_schedule.dart';
-import '../../domain/models/journey.dart';
+import '../../core/widgets/finishx_empty_state.dart';
 import '../../domain/models/journey_archive.dart';
-import '../../domain/models/learning_resource.dart';
 
-/// Journey Archive Screen — exact match to Screen 13 in media_1795599304928_c0a38770.jpg
 class JourneyArchiveScreen extends ConsumerStatefulWidget {
   const JourneyArchiveScreen({super.key});
 
@@ -26,132 +21,11 @@ class JourneyArchiveScreen extends ConsumerStatefulWidget {
 class _JourneyArchiveScreenState extends ConsumerState<JourneyArchiveScreen> {
   int _filterIndex = 0; // 0: Completed, 1: Cancelled, 2: All
 
-  static final _defaultSchedule = CommitmentSchedule(
-    id: 'sched_demo',
-    days: const [
-      CommitmentDay(
-        weekday: DateTime.monday,
-        startHour: 17,
-        startMinute: 0,
-        endHour: 19,
-        endMinute: 0,
-      ),
-      CommitmentDay(
-        weekday: DateTime.wednesday,
-        startHour: 17,
-        startMinute: 0,
-        endHour: 19,
-        endMinute: 0,
-      ),
-      CommitmentDay(
-        weekday: DateTime.friday,
-        startHour: 17,
-        startMinute: 0,
-        endHour: 19,
-        endMinute: 0,
-      ),
-    ],
-    effectiveFrom: DateTime(2025, 1, 1),
-  );
-
-  static final List<JourneyArchive> _defaultMockArchives = [
-    JourneyArchive(
-      id: 'arch_demo_1',
-      journey: Journey(
-        id: 'j_demo_1',
-        userId: 'u_1',
-        name: 'Become a Data Scientist',
-        category: JourneyCategory.dataScience,
-        resource: const LearningResource(
-          type: ResourceType.coursera,
-          name: 'Coursera - IBM DS',
-        ),
-        startDate: DateTime(2026, 7, 1),
-        targetCompletionDate: DateTime(2026, 12, 31),
-        originalTargetDate: DateTime(2026, 12, 31),
-        commitmentSignedAt: DateTime(2026, 7, 1),
-        schedule: _defaultSchedule,
-        groupId: 'grp_ds_28',
-        status: JourneyStatus.completed,
-        createdAt: DateTime(2026, 7, 1),
-      ),
-      finalStatus: JourneyStatus.completed,
-      completedSessionsCount: 52,
-      totalScheduledCount: 60,
-      consistencyPercentage: 86,
-      updatesCount: 28,
-      durationDays: 183,
-      archivedAt: DateTime(2026, 12, 31),
-    ),
-    JourneyArchive(
-      id: 'arch_demo_2',
-      journey: Journey(
-        id: 'j_demo_2',
-        userId: 'u_1',
-        name: 'Learn French',
-        category: JourneyCategory.languages,
-        resource: const LearningResource(
-          type: ResourceType.other,
-          name: 'Alliance Française',
-        ),
-        startDate: DateTime(2026, 1, 10),
-        targetCompletionDate: DateTime(2026, 4, 30),
-        originalTargetDate: DateTime(2026, 4, 30),
-        commitmentSignedAt: DateTime(2026, 1, 10),
-        schedule: _defaultSchedule,
-        groupId: 'grp_lang_37',
-        status: JourneyStatus.completed,
-        createdAt: DateTime(2026, 1, 10),
-      ),
-      finalStatus: JourneyStatus.completed,
-      completedSessionsCount: 31,
-      totalScheduledCount: 43,
-      consistencyPercentage: 72,
-      updatesCount: 16,
-      durationDays: 110,
-      archivedAt: DateTime(2026, 4, 30),
-    ),
-    JourneyArchive(
-      id: 'arch_demo_3',
-      journey: Journey(
-        id: 'j_demo_3',
-        userId: 'u_1',
-        name: 'Start a Business',
-        category: JourneyCategory.entrepreneurship,
-        resource: const LearningResource(
-          type: ResourceType.book,
-          name: 'The Lean Startup',
-        ),
-        startDate: DateTime(2025, 8, 12),
-        targetCompletionDate: DateTime(2025, 11, 10),
-        originalTargetDate: DateTime(2025, 11, 10),
-        commitmentSignedAt: DateTime(2025, 8, 12),
-        schedule: _defaultSchedule,
-        groupId: 'grp_ent_31',
-        status: JourneyStatus.completed,
-        createdAt: DateTime(2025, 8, 12),
-      ),
-      finalStatus: JourneyStatus.completed,
-      completedSessionsCount: 24,
-      totalScheduledCount: 35,
-      consistencyPercentage: 68,
-      updatesCount: 12,
-      durationDays: 90,
-      archivedAt: DateTime(2025, 11, 10),
-    ),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(archiveQueueControllerProvider);
-    final textTheme = Theme.of(context).textTheme;
 
-    // Use stored archives if available; otherwise use mockup default sample archives
-    final allArchives = state.archives.isNotEmpty
-        ? state.archives
-        : _defaultMockArchives;
-
-    final filtered = allArchives.where((a) {
+    final filtered = state.archives.where((a) {
       if (_filterIndex == 0) return !a.isCancelled;
       if (_filterIndex == 1) return a.isCancelled;
       return true;
@@ -188,7 +62,6 @@ class _JourneyArchiveScreenState extends ConsumerState<JourneyArchiveScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Filter pills: [ Completed ]  [ Cancelled ]  [ All ]
                 Row(
                   children: [
                     _buildFilterPill('Completed', 0),
@@ -199,19 +72,15 @@ class _JourneyArchiveScreenState extends ConsumerState<JourneyArchiveScreen> {
                   ],
                 ),
                 const SizedBox(height: FinishXSpacing.lg),
-
-                // List of archive cards
                 if (filtered.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 40),
-                    child: Center(
-                      child: Text(
-                        'No archives in this category',
-                        style: textTheme.bodyMedium?.copyWith(
-                          color: FinishXColors.textSecondary,
-                        ),
-                      ),
-                    ),
+                  FinishXEmptyState(
+                    icon: Icons.inventory_2_outlined,
+                    title: _filterIndex == 1
+                        ? 'No cancelled journeys'
+                        : 'No archived journeys yet',
+                    description: _filterIndex == 1
+                        ? 'Cancelled journeys will appear here.'
+                        : 'Completed journeys are permanently saved here.',
                   )
                 else
                   ...filtered.map(
@@ -283,7 +152,6 @@ class _ArchiveCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          // Green category icon container
           Container(
             width: 40,
             height: 40,
@@ -298,8 +166,6 @@ class _ArchiveCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 14),
-
-          // Main Info
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,11 +257,63 @@ class ArchiveDetailScreen extends ConsumerWidget {
         title: Text(archive?.journey.name ?? 'Archived Journey'),
       ),
       body: SafeArea(
-        child: Center(
-          child: Text(
-            archive?.journey.name ?? 'Archive detail',
-            style: const TextStyle(color: Colors.white),
-          ),
+        child: Padding(
+          padding: const EdgeInsets.all(FinishXSpacing.lg),
+          child: archive == null
+              ? const FinishXEmptyState(
+                  icon: Icons.inventory_2_outlined,
+                  title: 'Archive not found',
+                  description: 'This journey record could not be loaded.',
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    FinishXCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            archive.journey.name,
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${DateTimeUtils.formatMediumDate(archive.journey.startDate)} – ${DateTimeUtils.formatMediumDate(archive.archivedAt)}',
+                            style: const TextStyle(
+                              color: FinishXColors.textSecondary,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                '${archive.durationDays} days',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              Text(
+                                '${archive.completedSessionsCount} sessions',
+                                style: const TextStyle(color: Colors.white),
+                              ),
+                              Text(
+                                '${archive.consistencyPercentage}% consistency',
+                                style: const TextStyle(
+                                  color: FinishXColors.kineticMint,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
         ),
       ),
     );

@@ -252,6 +252,14 @@ class CoursesController extends StateNotifier<CoursesState> {
     state = state.copyWith(selectedCategory: category);
   }
 
+  void reloadFromStorage() {
+    state = CoursesState(
+      allCourses: _repo.getAllCourses(),
+      progressMap: _repo.getProgressMap(),
+      recentCourseIds: _repo.getRecentCourseIds(),
+    );
+  }
+
   void setActiveChip(CourseDiscoveryChip chip) {
     state = state.copyWith(activeChip: chip);
   }

@@ -99,7 +99,8 @@ void main() {
 
       await tester.tap(find.text('Group'));
       await tester.pumpAndSettle();
-      expect(find.text('Accountability Group'), findsOneWidget);
+      expect(find.text('My Group'), findsOneWidget);
+      expect(find.text('Explore Groups'), findsOneWidget);
 
       await tester.tap(find.text('Archive'));
       await tester.pumpAndSettle();

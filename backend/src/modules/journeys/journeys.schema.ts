@@ -55,14 +55,14 @@ export const commitmentScheduleInputSchema = z.object({
 });
 
 export const createJourneySchema = z.object({
-  title: z.string().min(3, 'Title must be at least 3 characters').max(150).optional(),
-  name: z.string().min(3, 'Name must be at least 3 characters').max(150).optional(),
-  category: journeyCategoryEnum.default('DATA_SCIENCE'),
+  title: z.string().min(2, 'Title must be at least 2 characters').max(150).optional(),
+  name: z.string().min(2, 'Name must be at least 2 characters').max(150).optional(),
+  category: journeyCategoryEnum.optional(),
   resourceTitle: z.string().max(200).optional(),
   resourceName: z.string().max(200).optional(),
-  resourceType: resourceTypeEnum.default('COURSERA'),
+  resourceType: resourceTypeEnum.default('OTHER'),
   resourceUrl: z.string().url().or(z.literal('')).optional(),
-  startDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)),
+  startDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   targetDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   targetCompletionDate: z.string().datetime().or(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).optional(),
   forceQueue: z.boolean().default(false),

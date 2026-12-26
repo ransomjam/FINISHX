@@ -175,73 +175,91 @@ class _BrandedThumbnailFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF183B36), Color(0xFF0A2420)],
-        ),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -8,
-            bottom: -8,
-            child: Icon(
-              course.journeyCategory.icon,
-              size: 56,
-              color: FinishXColors.kineticMint.withValues(alpha: 0.14),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxHeight < 64 || constraints.maxWidth < 90;
+        return Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFF183B36), Color(0xFF0A2420)],
             ),
           ),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                decoration: BoxDecoration(
-                  color: FinishXColors.kineticMint.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Text(
-                  course.shortProvider,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 9.5,
-                    fontWeight: FontWeight.w700,
-                    color: FinishXColors.kineticMint,
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  Icon(
+          padding: EdgeInsets.all(compact ? 6 : 10),
+          child: compact
+              ? Center(
+                  child: Icon(
                     course.journeyCategory.icon,
-                    size: 16,
+                    size: 22,
                     color: FinishXColors.kineticMint,
                   ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      course.id,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white70,
+                )
+              : Stack(
+                  children: [
+                    Positioned(
+                      right: -8,
+                      bottom: -8,
+                      child: Icon(
+                        course.journeyCategory.icon,
+                        size: 56,
+                        color: FinishXColors.kineticMint.withValues(alpha: 0.14),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
-      ),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: FinishXColors.kineticMint.withValues(
+                              alpha: 0.16,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            course.shortProvider,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: FinishXColors.kineticMint,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            Icon(
+                              course.journeyCategory.icon,
+                              size: 16,
+                              color: FinishXColors.kineticMint,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                course.id,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white70,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+        );
+      },
     );
   }
 }

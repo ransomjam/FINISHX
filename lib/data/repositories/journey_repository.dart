@@ -974,4 +974,134 @@ class JourneyRepository {
       queue.map((q) => q.toJson()).toList(),
     );
   }
+
+  /// Hydrates local active journey workspace from a live `/api/v1/dashboard`
+  /// response so signing into an existing account on any device restores that
+  /// user's real active journey and schedule without showing old local data.
+  Future<void> hydrateFromDashboardSnapshot({
+    required Map<String, dynamic> snapshot,
+    required String userId,
+    required DateTime now,
+  }) async {
+    final active = snapshot['activeJourney'];
+    if (active == null || active is! Map<String, dynamic>) {
+      return;
+    }
+
+    final scheduleJson = active['schedule'] as Map<String, dynamic>?;
+    final rawDays = scheduleJson?['days'] as List<dynamic>? ?? const [];
+    final days = rawDays.whereType<Map<String, dynamic>>().map((d) {
+      return CommitmentDay(
+        weekday: (d['weekday'] as int?) ?? DateTime.monday,
+        startHour: (d['startHour'] as int?) ?? 19,
+        startMinute: (d['startMinute'] as int?) ?? 0,
+        endHour: (d['endHour'] as int?) ?? 20,
+        endMinute: (d['endMinute'] as int?) ?? 0,
+      );
+    }).toList();
+
+    final effectiveDays = days.isEmpty
+        ? const [
+            CommitmentDay(
+              weekday: DateTime.monday,
+              startHour: 19,
+              startMinute: 0,
+              endHour: 20,
+              endMinute: 0,
+            ),
+            CommitmentDay(
+              weekday: DateTime.wednesday,
+              startHour: 19,
+              startMinute: 0,
+              endHour: 20,
+              endMinute: 0,
+            ),
+            CommitmentDay(
+              weekday: DateTime.friday,
+              startHour: 19,
+              startMinute: 0,
+              endHour: 20,
+              endMinute: 0,
+            ),
+          ]
+        : days;
+
+    final startDate =
+        DateTime.tryParse((active['startDate'] as String?) ?? '') ?? now;
+    final targetDate =
+        DateTime.tryParse((active['targetCompletionDate'] as String?) ?? '') ??
+        startDate.add(const Duration(days: 60));
+
+    final category = switch (active['category'] as String?) {
+      'DATA_SCIENCE' => JourneyCategory.dataScience,
+      'SOFTWARE_ENGINEERING' => JourneyCategory.softwareEngineering,
+      'CYBERSECURITY' => JourneyCategory.cybersecurity,
+      'PRODUCT_MANAGEMENT' => JourneyCategory.productManagement,
+      'MARKETING' => JourneyCategory.marketing,
+      'ENTREPRENEURSHIP' => JourneyCategory.entrepreneurship,
+      'PERSONAL_DEVELOPMENT' => JourneyCategory.personalDevelopment,
+      'LANGUAGES' => JourneyCategory.languages,
+      'FITNESS' => JourneyCategory.fitness,
+      _ => JourneyCategory.other,
+    };
+
+    final resourceType = switch (active['resourceType'] as String?) {
+      'UDEMY' => ResourceType.udemy,
+      'COURSERA' => ResourceType.coursera,
+      'YOUTUBE' => ResourceType.youtube,
+      'BOOK' => ResourceType.book,
+      'COACH_OR_MENTOR' => ResourceType.coachOrMentor,
+      'PERSONAL_STUDY_PLAN' => ResourceType.personalStudyPlan,
+      _ => ResourceType.other,
+    };
+
+    final status = switch (active['status'] as String?) {
+      'PAUSED' => JourneyStatus.paused,
+      'SCHEDULED' => JourneyStatus.planned,
+      _ => JourneyStatus.active,
+    };
+
+    final groupJson = snapshot['group'] as Map<String, dynamic>?;
+    final journey = Journey(
+      id: (active['id'] as String?) ?? IdGenerator.next('jrn'),
+      userId: userId,
+      name:
+          (active['name'] as String?) ??
+          (active['title'] as String?) ??
+          'My Journey',
+      category: category,
+      resource: LearningResource(
+        type: resourceType,
+        name: active['resourceName'] as String?,
+      ),
+      startDate: startDate,
+      targetCompletionDate: targetDate,
+      originalTargetDate: targetDate,
+      commitmentSignedAt: startDate,
+      schedule: CommitmentSchedule(
+        id: (scheduleJson?['id'] as String?) ?? IdGenerator.next('sch'),
+        days: effectiveDays,
+        effectiveFrom: startDate,
+      ),
+      groupId: (groupJson?['id'] as String?) ?? '',
+      status: status,
+      createdAt: startDate,
+    );
+
+    await _storage.writeObject(
+      LocalStorageDataSource.keyOpenJourney,
+      journey.toJson(),
+    );
+
+    final generated = _calculator.generateSessionsForJourney(
+      journey: journey,
+      now: now,
+      existingSessions: const [],
+      defaultSyncState: SyncState.synced,
+    );
+    await _storage.writeList(
+      LocalStorageDataSource.keySessions,
+      generated.map((s) => s.toJson()).toList(),
+    );
+  }
 }
