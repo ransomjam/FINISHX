@@ -29,13 +29,17 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _emailController = TextEditingController();
+  final _passwordController = TextEditingController();
   bool _showEmailForm = false;
+  bool _isSignInMode = false;
+  bool _obscurePassword = true;
   bool _isSubmitting = false;
   FinishXCourse? _selectedStarterCourse;
 
   @override
   void initState() {
     super.initState();
+    _isSignInMode = widget.isSignInIntent;
     _showEmailForm = widget.isSignInIntent;
   }
 
@@ -43,6 +47,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   void dispose() {
     _nameController.dispose();
     _emailController.dispose();
+    _passwordController.dispose();
     super.dispose();
   }
 
@@ -50,12 +55,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     AuthProviderType provider, {
     required String name,
     required String email,
+    String? password,
   }) async {
     setState(() => _isSubmitting = true);
     try {
       await ref
           .read(authControllerProvider.notifier)
-          .signIn(provider: provider, displayName: name, email: email);
+          .signIn(
+            provider: provider,
+            displayName: name,
+            email: email,
+            password: password,
+            isSignIn: _isSignInMode,
+          );
       await ref.read(journeyWorkspaceProvider.notifier).reconcileTimeline();
 
       final starterCourse = _selectedStarterCourse;
@@ -82,6 +94,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           context.go('/wizard');
         }
       }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: FinishXColors.mutedBrick,
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -416,22 +436,25 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     key: _formKey,
                     child: Column(
                       children: [
-                        TextFormField(
-                          controller: _nameController,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            labelText: 'Full name',
-                            hintText: 'Alex Mercer',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
+                        if (!_isSignInMode) ...[
+                          TextFormField(
+                            controller: _nameController,
+                            textCapitalization: TextCapitalization.words,
+                            decoration: const InputDecoration(
+                              labelText: 'Full name',
+                              hintText: 'Alex Mercer',
+                              prefixIcon: Icon(Icons.person_outline_rounded),
+                            ),
+                            validator: (val) {
+                              if (!_isSignInMode &&
+                                  (val == null || val.trim().length < 2)) {
+                                return 'Please enter your name.';
+                              }
+                              return null;
+                            },
                           ),
-                          validator: (val) {
-                            if (val == null || val.trim().length < 2) {
-                              return 'Please enter your name.';
-                            }
-                            return null;
-                          },
-                        ),
-                        const SizedBox(height: FinishXSpacing.sm),
+                          const SizedBox(height: FinishXSpacing.sm),
+                        ],
                         TextFormField(
                           controller: _emailController,
                           keyboardType: TextInputType.emailAddress,
@@ -448,11 +471,43 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                             return null;
                           },
                         ),
+                        const SizedBox(height: FinishXSpacing.sm),
+                        TextFormField(
+                          controller: _passwordController,
+                          obscureText: _obscurePassword,
+                          decoration: InputDecoration(
+                            labelText: 'Password',
+                            hintText: _isSignInMode
+                                ? 'Enter your password'
+                                : 'At least 8 characters',
+                            prefixIcon: const Icon(Icons.lock_outline_rounded),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_off_outlined
+                                    : Icons.visibility_outlined,
+                                size: 20,
+                              ),
+                              onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword,
+                              ),
+                            ),
+                          ),
+                          validator: (val) {
+                            final v = val ?? '';
+                            if (_isSignInMode) {
+                              if (v.isEmpty) {
+                                return 'Please enter your password.';
+                              }
+                            } else if (v.length < 8) {
+                              return 'Password must be at least 8 characters.';
+                            }
+                            return null;
+                          },
+                        ),
                         const SizedBox(height: FinishXSpacing.md),
                         FinishXPrimaryButton(
-                          label: widget.isSignInIntent
-                              ? 'Sign In'
-                              : 'Create Account',
+                          label: _isSignInMode ? 'Sign In' : 'Create Account',
                           isLoading: _isSubmitting,
                           useMintFill: true,
                           onPressed: () {
@@ -461,6 +516,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                                 AuthProviderType.email,
                                 name: _nameController.text,
                                 email: _emailController.text,
+                                password: _passwordController.text,
                               );
                             }
                           },
@@ -481,6 +537,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 GestureDetector(
                   onTap: () {
                     setState(() {
+                      _isSignInMode = !_isSignInMode;
                       _showEmailForm = true;
                     });
                   },
@@ -489,11 +546,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       style: textTheme.bodyMedium?.copyWith(
                         color: FinishXColors.textSecondary,
                       ),
-                      children: const [
-                        TextSpan(text: 'Already have an account? '),
+                      children: [
                         TextSpan(
-                          text: 'Sign In',
-                          style: TextStyle(
+                          text: _isSignInMode
+                              ? "Don't have an account? "
+                              : 'Already have an account? ',
+                        ),
+                        TextSpan(
+                          text: _isSignInMode ? 'Create Account' : 'Sign In',
+                          style: const TextStyle(
                             color: FinishXColors.kineticMint,
                             fontWeight: FontWeight.w700,
                           ),

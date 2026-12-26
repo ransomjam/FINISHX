@@ -25,6 +25,9 @@ class LocalStorageDataSource {
   static const String keyLastRemoteSync = 'fx_last_remote_sync_v1';
   static const String keyCourseProgress = 'fx_course_progress_v1';
   static const String keyRecentCourseIds = 'fx_recent_course_ids_v1';
+  static const String keyAccessToken = 'fx_access_token_v1';
+  static const String keyRefreshToken = 'fx_refresh_token_v1';
+  static const String keyFcmDeviceToken = 'fx_fcm_device_token_v1';
 
   Map<String, dynamic>? readObject(String key) {
     final raw = _prefs.getString(key);
@@ -73,6 +76,16 @@ class LocalStorageDataSource {
       return;
     }
     await _prefs.setString(key, dt.toIso8601String());
+  }
+
+  String? readString(String key) => _prefs.getString(key);
+
+  Future<void> writeString(String key, String? value) async {
+    if (value == null || value.isEmpty) {
+      await _prefs.remove(key);
+      return;
+    }
+    await _prefs.setString(key, value);
   }
 
   Future<void> clearAll() async {

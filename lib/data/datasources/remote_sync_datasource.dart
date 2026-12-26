@@ -1,6 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
+
+import '../../domain/models/commitment_day.dart';
+import '../../domain/models/journey.dart';
 import '../../domain/models/sync_status.dart';
+import 'finishx_api_client.dart';
 
 /// Abstraction for remote cloud synchronisation.
 abstract interface class RemoteSyncDataSource {
@@ -9,43 +12,35 @@ abstract interface class RemoteSyncDataSource {
   /// Attempts to push pending operations to a configured remote backend.
   /// Returns true only when confirmed by a real remote server.
   Future<bool> pushOperations(List<PendingSyncOperation> operations);
+
+  /// Best-effort sync of a newly created journey to the backend API.
+  Future<void> syncJourneyCreated(
+    Journey journey,
+    List<CommitmentDay> commitmentDays,
+  );
+
+  /// Registers a Firebase Cloud Messaging device token with the backend.
+  Future<bool> registerDeviceToken(String token);
 }
 
 /// Production HTTP remote sync datasource for FinishX backend API.
 class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
-  HttpRemoteSyncDataSource({String? baseUrl, this.authToken})
-    : baseUrl = baseUrl ?? defaultBaseUrl;
+  HttpRemoteSyncDataSource({required FinishXApiClient apiClient})
+    : _api = apiClient;
 
-  /// Production Render base URL with fallback to local development.
-  static const String defaultBaseUrl =
-      'https://finishx-api.onrender.com/api/v1';
-
-  final String baseUrl;
-  final String? authToken;
+  final FinishXApiClient _api;
 
   @override
-  bool get isConfigured => baseUrl.isNotEmpty && baseUrl.startsWith('http');
+  bool get isConfigured =>
+      _api.baseUrl.isNotEmpty && _api.baseUrl.startsWith('http');
 
   @override
   Future<bool> pushOperations(List<PendingSyncOperation> operations) async {
-    if (!isConfigured || operations.isEmpty) return false;
+    if (!isConfigured || operations.isEmpty || !_api.hasSessionTokens) {
+      return false;
+    }
 
-    HttpClient? client;
     try {
-      client = HttpClient();
-      client.connectionTimeout = const Duration(seconds: 10);
-
-      final uri = Uri.parse('$baseUrl/sync/events');
-      final request = await client.postUrl(uri);
-      request.headers.contentType = ContentType.json;
-
-      if (authToken != null && authToken!.isNotEmpty) {
-        request.headers.set(
-          HttpHeaders.authorizationHeader,
-          'Bearer $authToken',
-        );
-      }
-
       final payload = {
         'events': operations
             .map(
@@ -56,21 +51,104 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
                   'entityType': op.entityType,
                   'entityId': op.entityId,
                 },
-                'clientTimestamp': op.queuedAt.toIso8601String(),
+                'clientTimestamp': op.queuedAt.toUtc().toIso8601String(),
               },
             )
             .toList(),
       };
 
-      request.write(jsonEncode(payload));
-      final response = await request.close();
-
-      return response.statusCode >= 200 && response.statusCode < 300;
+      await _api.post('/sync/events', body: payload, authenticated: true);
+      return true;
     } catch (_) {
-      // Offline or network error: return false so operations remain queued safely
+      // Offline or auth error: return false so operations remain queued safely
       return false;
-    } finally {
-      client?.close();
+    }
+  }
+
+  @override
+  Future<void> syncJourneyCreated(
+    Journey journey,
+    List<CommitmentDay> commitmentDays,
+  ) async {
+    if (!isConfigured || !_api.hasSessionTokens) return;
+    try {
+      final categoryMap = <String, String>{
+        'dataScience': 'DATA_SCIENCE',
+        'softwareEngineering': 'SOFTWARE_ENGINEERING',
+        'cybersecurity': 'CYBERSECURITY',
+        'productManagement': 'PRODUCT_MANAGEMENT',
+        'marketing': 'MARKETING',
+        'entrepreneurship': 'ENTREPRENEURSHIP',
+        'personalDevelopment': 'PERSONAL_DEVELOPMENT',
+        'languages': 'LANGUAGES',
+        'fitness': 'FITNESS',
+        'other': 'OTHER',
+      };
+      final resourceMap = <String, String>{
+        'udemy': 'UDEMY',
+        'coursera': 'COURSERA',
+        'youtube': 'YOUTUBE',
+        'book': 'BOOK',
+        'coachOrMentor': 'COACH_OR_MENTOR',
+        'personalStudyPlan': 'PERSONAL_STUDY_PLAN',
+        'other': 'OTHER',
+      };
+
+      await _api.post(
+        '/journeys',
+        body: {
+          'name': journey.name,
+          'category': categoryMap[journey.category.name] ?? 'OTHER',
+          'resourceType': resourceMap[journey.resource.type.name] ?? 'OTHER',
+          if (journey.resource.name != null)
+            'resourceName': journey.resource.name,
+          if (journey.resource.url != null && journey.resource.url!.isNotEmpty)
+            'resourceUrl': journey.resource.url,
+          'startDate': journey.startDate.toUtc().toIso8601String(),
+          'targetCompletionDate': journey.targetCompletionDate
+              .toUtc()
+              .toIso8601String(),
+          if (commitmentDays.isNotEmpty)
+            'schedule': {
+              'sessionDurationMinutes': commitmentDays.first.durationMinutes,
+              'days': commitmentDays
+                  .map(
+                    (d) => {
+                      'weekday': d.weekday,
+                      'startHour': d.startHour,
+                      'startMinute': d.startMinute,
+                      'endHour': d.endHour,
+                      'endMinute': d.endMinute,
+                      'durationMinutes': d.durationMinutes,
+                    },
+                  )
+                  .toList(),
+            },
+        },
+        authenticated: true,
+      );
+    } catch (_) {
+      // Offline-first: local journey remains authoritative and queued
+    }
+  }
+
+  @override
+  Future<bool> registerDeviceToken(String token) async {
+    if (!isConfigured || !_api.hasSessionTokens || token.trim().isEmpty) {
+      return false;
+    }
+    try {
+      final platform = Platform.isIOS
+          ? 'IOS'
+          : (Platform.isAndroid ? 'ANDROID' : 'WEB');
+      await _api.post(
+        '/notifications/devices',
+        body: {'token': token.trim(), 'platform': platform},
+        authenticated: true,
+      );
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 }
@@ -86,4 +164,13 @@ class UnconfiguredRemoteSyncDataSource implements RemoteSyncDataSource {
   Future<bool> pushOperations(List<PendingSyncOperation> operations) async {
     return false;
   }
+
+  @override
+  Future<void> syncJourneyCreated(
+    Journey journey,
+    List<CommitmentDay> commitmentDays,
+  ) async {}
+
+  @override
+  Future<bool> registerDeviceToken(String token) async => false;
 }

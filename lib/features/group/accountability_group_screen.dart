@@ -78,7 +78,8 @@ class _AccountabilityGroupScreenState
                 autofocus: true,
                 style: const TextStyle(color: Colors.white, fontSize: 14),
                 decoration: InputDecoration(
-                  hintText: 'Share a brief progress takeaway with your cohort...',
+                  hintText:
+                      'Share a brief progress takeaway with your cohort...',
                   hintStyle: const TextStyle(color: Color(0xFF7B9B91)),
                   filled: true,
                   fillColor: const Color(0xFF153B35).withValues(alpha: 0.7),
@@ -319,8 +320,9 @@ class _AccountabilityGroupScreenState
                               course: promptCtx!.course,
                               week: promptCtx.week,
                             ),
-                            onOpenCourse: () =>
-                                context.push('/courses/${promptCtx!.course.id}'),
+                            onOpenCourse: () => context.push(
+                              '/courses/${promptCtx!.course.id}',
+                            ),
                           ),
                           const SizedBox(height: 12),
                         ],

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/datasources/finishx_api_client.dart';
 import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/datasources/remote_sync_datasource.dart';
 import '../../data/repositories/auth_repository.dart';
@@ -41,8 +42,12 @@ final localStorageProvider = Provider<LocalStorageDataSource>((ref) {
   return LocalStorageDataSource(ref.watch(sharedPreferencesProvider));
 });
 
+final apiClientProvider = Provider<FinishXApiClient>((ref) {
+  return FinishXApiClient(storage: ref.watch(localStorageProvider));
+});
+
 final remoteSyncDataSourceProvider = Provider<RemoteSyncDataSource>((ref) {
-  return HttpRemoteSyncDataSource();
+  return HttpRemoteSyncDataSource(apiClient: ref.watch(apiClientProvider));
 });
 
 final commitmentCalculatorProvider = Provider<CommitmentCalculator>((ref) {
@@ -62,7 +67,10 @@ final progressMetricsServiceProvider = Provider<ProgressMetricsService>((ref) {
 // --- Repositories ---
 
 final authRepositoryProvider = Provider<AuthRepository>((ref) {
-  return LocalDemoAuthRepository(ref.watch(localStorageProvider));
+  return HybridCloudAuthRepository(
+    storage: ref.watch(localStorageProvider),
+    apiClient: ref.watch(apiClientProvider),
+  );
 });
 
 final syncRepositoryProvider = Provider<SyncRepository>((ref) {
@@ -138,12 +146,16 @@ class AuthController extends StateNotifier<AuthState> {
     required AuthProviderType provider,
     required String displayName,
     required String email,
+    String? password,
+    bool isSignIn = false,
   }) async {
     final prevActive = _repo.getCurrentUser()?.lastActiveAt;
     final user = await _repo.signInWithProvider(
       provider: provider,
       displayName: displayName,
       email: email,
+      password: password,
+      isSignIn: isSignIn,
     );
     state = AuthState(
       user: user,
@@ -489,6 +501,9 @@ class JourneyWorkspaceController
       groupId: group.id,
       now: now,
     );
+    await _ref
+        .read(remoteSyncDataSourceProvider)
+        .syncJourneyCreated(journey, commitmentDays);
     _syncDownstream();
     return journey;
   }

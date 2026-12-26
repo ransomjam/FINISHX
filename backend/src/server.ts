@@ -2,6 +2,8 @@ import { app } from './app';
 import { config } from './config';
 import { logger } from './common/logger';
 import { disconnectPrisma } from './database/prisma';
+import './integrations/firebase/fcm.service';
+import './integrations/email/email.service';
 
 const server = app.listen(config.PORT, config.HOST, () => {
   logger.info(`=======================================================`);

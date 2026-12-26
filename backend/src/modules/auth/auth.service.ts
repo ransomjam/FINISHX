@@ -11,6 +11,7 @@ import {
   UnauthorizedError,
 } from '../../common/errors/app-error';
 import { logger } from '../../common/logger';
+import { emailService } from '../../integrations/email/email.service';
 import {
   RegisterInput,
   LoginInput,
@@ -120,6 +121,11 @@ export class AuthService {
 
     const tokens = await this.issueTokenPair(user.id, user.email);
     logger.info(`User registered successfully: ${user.id}`);
+
+    // Send welcome email asynchronously (non-blocking)
+    emailService.sendWelcomeEmail(user.email, user.firstName).catch((err) => {
+      logger.warn(`Welcome email failed for ${user.id}:`, err);
+    });
 
     return {
       user: {

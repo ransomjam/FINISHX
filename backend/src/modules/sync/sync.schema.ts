@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const syncEventInputSchema = z.object({
-  id: z.string().uuid(),
+  id: z.string().min(1),
   eventType: z.string().min(1),
   payload: z.record(z.any()),
   clientTimestamp: z.string().datetime(),
