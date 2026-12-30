@@ -788,6 +788,28 @@ class JourneyWorkspaceController
   Future<Session> startSession({String? sessionId}) async {
     final session = await _repo.startSession(sessionId: sessionId, now: _now());
     _syncDownstream();
+
+    final journeyName = state.openJourney?.name ?? 'Focus Session';
+    final plannedMinutes = session.plannedEndDateTime
+        .difference(session.plannedStartDateTime)
+        .inMinutes
+        .clamp(15, 180);
+
+    // Fire immediate OS push notification + schedule mid-session motivation pushes
+    _ref
+        .read(pushNotificationServiceProvider)
+        .notifySessionStarted(
+          journeyName: journeyName,
+          plannedMinutes: plannedMinutes,
+        );
+    // Notify backend so cloud cron also tracks IN_PROGRESS check-ins
+    _ref
+        .read(remoteSyncDataSourceProvider)
+        .notifySessionStartedOnServer(
+          journeyName: journeyName,
+          plannedMinutes: plannedMinutes,
+        );
+
     return session;
   }
 
@@ -795,6 +817,12 @@ class JourneyWorkspaceController
     final now = _now();
     final completed = await _repo.endSession(sessionId: sessionId, now: now);
     _syncDownstream();
+
+    final journeyName = state.openJourney?.name ?? 'Focus Session';
+    _ref
+        .read(pushNotificationServiceProvider)
+        .notifySessionCompleted(journeyName: journeyName);
+    _ref.read(remoteSyncDataSourceProvider).notifySessionEndedOnServer();
 
     final user = _ref.read(authControllerProvider).user;
     final journey = state.openJourney;

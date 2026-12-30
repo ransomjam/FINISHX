@@ -298,6 +298,70 @@ export async function runReminderNotifications(): Promise<number> {
     }
   }
 
+  // =========================================================================
+  // 5. IN-PROGRESS MID-SESSION CHECK-IN & MOTIVATION PUSHES
+  //    Asks how the session is going & motivates the user while focusing!
+  // =========================================================================
+  const tenMinsAgo = new Date(now.getTime() - 10 * 60 * 1000);
+  const threeHoursAgo = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+
+  const inProgressSessions = await prisma.session.findMany({
+    where: {
+      status: 'IN_PROGRESS',
+      startedAt: { gte: threeHoursAgo, lte: tenMinsAgo },
+    },
+    include: {
+      journey: { select: { name: true } },
+    },
+  });
+
+  const midSessionMessages: Array<{
+    title: string;
+    body: (name: string) => string;
+  }> = [
+    {
+      title: 'How is your session going?',
+      body: (name) => `Checking in on "${name}". Stay locked in — you're building real momentum!`,
+    },
+    {
+      title: 'Keep going — you\'re doing great!',
+      body: (name) => `Every focused minute on "${name}" brings you closer to finishing.`,
+    },
+    {
+      title: 'Finish strong!',
+      body: (name) => `Stay with "${name}" a little longer, then tap End Session when done.`,
+    },
+  ];
+
+  for (const session of inProgressSessions) {
+    try {
+      const minsElapsed = session.startedAt
+        ? Math.floor((now.getTime() - session.startedAt.getTime()) / (60 * 1000))
+        : 10;
+      const idx = Math.floor(minsElapsed / 20) % midSessionMessages.length;
+      const msg = midSessionMessages[idx];
+
+      const sent = await fcmService.sendToUser(
+        session.userId,
+        msg.title,
+        msg.body(session.journey.name),
+        {
+          actionRoute: '/focus',
+          dedupeWindowHours: 0.3, // ~18 min between mid-session nudges
+          dedupeByRoute: true,
+          data: {
+            sessionId: session.id,
+            journeyId: session.journeyId,
+            type: 'mid_session_motivation',
+          },
+        }
+      );
+      if (sent) sentCount++;
+    } catch (err) {
+      logger.error(`Mid-session check-in push error for session ${session.id}:`, err);
+    }
+  }
+
   logger.info(
     `Smart notification engine dispatched ${sentCount} push notifications`
   );

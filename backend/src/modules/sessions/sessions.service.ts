@@ -90,6 +90,71 @@ export class SessionsService {
     };
   }
 
+  async startActiveSession(userId: string, plannedMinutes = 60) {
+    const activeJourney = await prisma.journey.findFirst({
+      where: { userId, status: { in: ['ACTIVE', 'PAUSED'] } },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!activeJourney) {
+      return null;
+    }
+
+    const now = new Date();
+    const existing = await prisma.session.findFirst({
+      where: {
+        journeyId: activeJourney.id,
+        userId,
+        status: { in: ['IN_PROGRESS', 'SCHEDULED'] },
+      },
+      orderBy: { scheduledDate: 'asc' },
+    });
+
+    if (existing) {
+      return prisma.session.update({
+        where: { id: existing.id },
+        data: { status: 'IN_PROGRESS', startedAt: existing.startedAt ?? now },
+      });
+    }
+
+    const dur = Math.max(15, Math.min(180, Number(plannedMinutes) || 60));
+    const end = new Date(now.getTime() + dur * 60 * 1000);
+    return prisma.session.create({
+      data: {
+        journeyId: activeJourney.id,
+        userId,
+        scheduledDate: now,
+        plannedStartHour: now.getHours(),
+        plannedStartMinute: now.getMinutes(),
+        plannedEndHour: end.getHours(),
+        plannedEndMinute: end.getMinutes(),
+        plannedDurationMinutes: dur,
+        status: 'IN_PROGRESS',
+        startedAt: now,
+      },
+    });
+  }
+
+  async endActiveSession(userId: string) {
+    const now = new Date();
+    const inProgress = await prisma.session.findMany({
+      where: { userId, status: 'IN_PROGRESS' },
+    });
+    for (const s of inProgress) {
+      const actualMins = s.startedAt
+        ? Math.max(1, Math.round((now.getTime() - s.startedAt.getTime()) / 60000))
+        : s.plannedDurationMinutes;
+      await prisma.session.update({
+        where: { id: s.id },
+        data: {
+          status: 'COMPLETED',
+          endedAt: now,
+          actualDurationMinutes: actualMins,
+        },
+      });
+    }
+    return { completedCount: inProgress.length };
+  }
+
   async startSession(sessionId: string, userId: string, input: StartSessionInput) {
     const session = await prisma.session.findFirst({
       where: { id: sessionId, userId },

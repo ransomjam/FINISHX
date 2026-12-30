@@ -25,6 +25,16 @@ abstract interface class RemoteSyncDataSource {
 
   /// Registers a Firebase Cloud Messaging device token with the backend.
   Future<bool> registerDeviceToken(String token);
+
+  /// Notifies the backend when a user starts a focus session so cloud FCM
+  /// mid-session check-ins can also track active sessions.
+  Future<void> notifySessionStartedOnServer({
+    required String journeyName,
+    required int plannedMinutes,
+  });
+
+  /// Notifies the backend when a user ends their active focus session.
+  Future<void> notifySessionEndedOnServer();
 }
 
 /// Production HTTP remote sync datasource for FinishX backend API.
@@ -166,6 +176,32 @@ class HttpRemoteSyncDataSource implements RemoteSyncDataSource {
       return false;
     }
   }
+
+  @override
+  Future<void> notifySessionStartedOnServer({
+    required String journeyName,
+    required int plannedMinutes,
+  }) async {
+    if (!isConfigured || !_api.hasSessionTokens) return;
+    try {
+      await _api.post(
+        '/sessions/active/start',
+        body: {
+          'journeyName': journeyName,
+          'plannedMinutes': plannedMinutes,
+        },
+        authenticated: true,
+      );
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> notifySessionEndedOnServer() async {
+    if (!isConfigured || !_api.hasSessionTokens) return;
+    try {
+      await _api.post('/sessions/active/end', authenticated: true);
+    } catch (_) {}
+  }
 }
 
 /// Default implementation used in offline unit tests.
@@ -191,4 +227,13 @@ class UnconfiguredRemoteSyncDataSource implements RemoteSyncDataSource {
 
   @override
   Future<bool> registerDeviceToken(String token) async => false;
+
+  @override
+  Future<void> notifySessionStartedOnServer({
+    required String journeyName,
+    required int plannedMinutes,
+  }) async {}
+
+  @override
+  Future<void> notifySessionEndedOnServer() async {}
 }

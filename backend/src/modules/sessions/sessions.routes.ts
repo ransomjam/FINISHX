@@ -16,6 +16,8 @@ sessionsRouter.use(authenticate);
 
 sessionsRouter.get('/upcoming', sessionsController.getUpcoming);
 sessionsRouter.get('/', validateQuery(listSessionsQuerySchema), sessionsController.list);
+sessionsRouter.post('/active/start', sessionsController.startActive);
+sessionsRouter.post('/active/end', sessionsController.endActive);
 
 sessionsRouter.post('/:id/start', validateBody(startSessionSchema), sessionsController.start);
 sessionsRouter.post('/:id/end', validateBody(endSessionSchema), sessionsController.end);

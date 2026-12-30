@@ -21,6 +21,27 @@ export class SessionsController {
     }
   }
 
+  async startActive(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const session = await sessionsService.startActiveSession(
+        req.user!.userId,
+        req.body?.plannedMinutes
+      );
+      sendSuccess(res, session, 'Focus session started');
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async endActive(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await sessionsService.endActiveSession(req.user!.userId);
+      sendSuccess(res, result, 'Focus session completed');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async start(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const session = await sessionsService.startSession(

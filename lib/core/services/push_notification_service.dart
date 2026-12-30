@@ -3,11 +3,25 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:timezone/data/latest_all.dart' as tzdata;
+import 'package:timezone/timezone.dart' as tz;
 
 import '../../core/utils/id_generator.dart';
 import '../../data/datasources/local_storage_datasource.dart';
 import '../../data/datasources/remote_sync_datasource.dart';
 import '../../domain/models/app_notification.dart';
+
+const String kFinishXAndroidChannelId = 'finishx_high_importance';
+const String kFinishXAndroidChannelName = 'FinishX Focus & Reminders';
+const String kFinishXAndroidChannelDescription =
+    'High-priority session start alerts, mid-session motivation, and group updates.';
+
+const int _kSessionStartedId = 4100;
+const int _kSessionCheckIn1Id = 4101;
+const int _kSessionCheckIn2Id = 4102;
+const int _kSessionCheckIn3Id = 4103;
+const int _kSessionCompletedId = 4104;
 
 /// Top-level background FCM handler required by firebase_messaging.
 @pragma('vm:entry-point')
@@ -16,13 +30,44 @@ Future<void> finishXFirebaseBackgroundHandler(RemoteMessage message) async {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
+    // If the FCM payload is data-only (no notification block), render it via
+    // local notifications so it still appears in the Android notification tray.
+    if (message.notification == null && message.data.isNotEmpty) {
+      final title = message.data['title'] as String?;
+      final body = message.data['body'] as String?;
+      if (title != null && body != null && body.isNotEmpty) {
+        final plugin = FlutterLocalNotificationsPlugin();
+        await plugin.initialize(
+          const InitializationSettings(
+            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          ),
+        );
+        await plugin.show(
+          DateTime.now().millisecondsSinceEpoch.remainder(100000),
+          title,
+          body,
+          const NotificationDetails(
+            android: AndroidNotificationDetails(
+              kFinishXAndroidChannelId,
+              kFinishXAndroidChannelName,
+              channelDescription: kFinishXAndroidChannelDescription,
+              importance: Importance.max,
+              priority: Priority.max,
+              playSound: true,
+              enableVibration: true,
+            ),
+          ),
+        );
+      }
+    }
   } catch (_) {
     // Gracefully ignore if platform has no Firebase config
   }
 }
 
-/// Manages Firebase Cloud Messaging initialization, Android/iOS permission
-/// requests, FCM token caching, and backend registration (`POST /notifications/devices`).
+/// Manages Firebase Cloud Messaging + native Android/iOS system tray push
+/// notifications (including creating the high-importance Android channel so
+/// heads-up banners, sound, and vibration work in both foreground & background).
 class PushNotificationService {
   PushNotificationService({
     required LocalStorageDataSource storage,
@@ -34,17 +79,68 @@ class PushNotificationService {
   final RemoteSyncDataSource _remoteSync;
 
   static bool _firebaseInitialized = false;
+  static bool _localNotificationsInitialized = false;
+  static final FlutterLocalNotificationsPlugin _localNotifications =
+      FlutterLocalNotificationsPlugin();
+
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _foregroundMessageSub;
 
-  /// Initializes Firebase on supported mobile platforms (Android / iOS).
-  static Future<bool> initializeFirebase() async {
-    if (_firebaseInitialized) return true;
-    if (kIsWeb ||
-        (defaultTargetPlatform != TargetPlatform.android &&
-            defaultTargetPlatform != TargetPlatform.iOS)) {
+  static bool get _isMobilePlatform =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
+  /// Initializes the native OS notification plugin and registers the
+  /// high-importance Android channel `finishx_high_importance`.
+  static Future<bool> initializeLocalNotifications() async {
+    if (_localNotificationsInitialized) return true;
+    if (!_isMobilePlatform) return false;
+
+    try {
+      tzdata.initializeTimeZones();
+      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const iosInit = DarwinInitializationSettings(
+        requestAlertPermission: true,
+        requestBadgePermission: true,
+        requestSoundPermission: true,
+      );
+      await _localNotifications.initialize(
+        const InitializationSettings(android: androidInit, iOS: iosInit),
+      );
+
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final androidPlugin = _localNotifications
+            .resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin
+            >();
+        await androidPlugin?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            kFinishXAndroidChannelId,
+            kFinishXAndroidChannelName,
+            description: kFinishXAndroidChannelDescription,
+            importance: Importance.max,
+            playSound: true,
+            enableVibration: true,
+            enableLights: true,
+            showBadge: true,
+          ),
+        );
+        await androidPlugin?.requestNotificationsPermission();
+      }
+
+      _localNotificationsInitialized = true;
+      return true;
+    } catch (_) {
       return false;
     }
+  }
+
+  /// Initializes Firebase + Android notification channel on supported mobile platforms.
+  static Future<bool> initializeFirebase() async {
+    await initializeLocalNotifications();
+    if (_firebaseInitialized) return true;
+    if (!_isMobilePlatform) return false;
 
     try {
       if (Firebase.apps.isEmpty) {
@@ -58,8 +154,136 @@ class PushNotificationService {
     }
   }
 
-  /// Requests notification permission, fetches the device FCM token, caches it
-  /// locally, and registers it with the FinishX Render backend when signed in.
+  NotificationDetails get _highPriorityDetails => const NotificationDetails(
+    android: AndroidNotificationDetails(
+      kFinishXAndroidChannelId,
+      kFinishXAndroidChannelName,
+      channelDescription: kFinishXAndroidChannelDescription,
+      importance: Importance.max,
+      priority: Priority.max,
+      ticker: 'FinishX',
+      playSound: true,
+      enableVibration: true,
+      visibility: NotificationVisibility.public,
+      category: AndroidNotificationCategory.reminder,
+    ),
+    iOS: DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+    ),
+  );
+
+  /// Displays a real OS system tray push notification (heads-up banner + sound + vibration).
+  Future<void> showSystemPushNotification({
+    required String title,
+    required String body,
+    int? id,
+    String? payload,
+  }) async {
+    if (!_isMobilePlatform) return;
+    final ready = await initializeLocalNotifications();
+    if (!ready) return;
+    try {
+      await _localNotifications.show(
+        id ?? DateTime.now().millisecondsSinceEpoch.remainder(100000),
+        title,
+        body,
+        _highPriorityDetails,
+        payload: payload,
+      );
+    } catch (_) {}
+  }
+
+  /// Fires an immediate OS push notification when a user starts a session AND
+  /// schedules real mid-session check-in & motivation OS push notifications.
+  Future<void> notifySessionStarted({
+    required String journeyName,
+    required int plannedMinutes,
+  }) async {
+    if (!_isMobilePlatform) return;
+    final ready = await initializeLocalNotifications();
+    if (!ready) return;
+
+    // 1. Immediate system push notification confirming session start
+    await showSystemPushNotification(
+      id: _kSessionStartedId,
+      title: 'Session Started',
+      body: 'You started "$journeyName". Stay locked in — one session at a time.',
+      payload: '/focus',
+    );
+
+    // 2. Schedule mid-session check-in & motivation OS push notifications
+    try {
+      await cancelSessionCheckIns();
+      final now = tz.TZDateTime.now(tz.local);
+      final duration = plannedMinutes.clamp(15, 180);
+
+      final checkIn1Mins = (duration * 0.25).round().clamp(5, 15);
+      final checkIn2Mins = (duration * 0.55).round().clamp(12, 35);
+      final checkIn3Mins = (duration - 5).clamp(checkIn2Mins + 3, 175);
+
+      await _localNotifications.zonedSchedule(
+        _kSessionCheckIn1Id,
+        'How is your session going?',
+        'Checking in on "$journeyName". Keep your momentum going!',
+        now.add(Duration(minutes: checkIn1Mins)),
+        _highPriorityDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: '/focus',
+      );
+
+      await _localNotifications.zonedSchedule(
+        _kSessionCheckIn2Id,
+        'You\'re doing great!',
+        'Halfway through "$journeyName". Stay focused and finish strong.',
+        now.add(Duration(minutes: checkIn2Mins)),
+        _highPriorityDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: '/focus',
+      );
+
+      await _localNotifications.zonedSchedule(
+        _kSessionCheckIn3Id,
+        'Final stretch!',
+        'Almost done with "$journeyName". Wrap up strong and end your session.',
+        now.add(Duration(minutes: checkIn3Mins)),
+        _highPriorityDetails,
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        uiLocalNotificationDateInterpretation:
+            UILocalNotificationDateInterpretation.absoluteTime,
+        payload: '/focus',
+      );
+    } catch (_) {}
+  }
+
+  /// Cancels any pending mid-session check-ins and sends a completion push.
+  Future<void> notifySessionCompleted({required String journeyName}) async {
+    await cancelSessionCheckIns();
+    await showSystemPushNotification(
+      id: _kSessionCompletedId,
+      title: 'Session Complete!',
+      body: 'Great job finishing your session on "$journeyName".',
+      payload: '/home',
+    );
+  }
+
+  Future<void> cancelSessionCheckIns() async {
+    if (!_isMobilePlatform || !_localNotificationsInitialized) return;
+    try {
+      await _localNotifications.cancel(_kSessionCheckIn1Id);
+      await _localNotifications.cancel(_kSessionCheckIn2Id);
+      await _localNotifications.cancel(_kSessionCheckIn3Id);
+    } catch (_) {}
+  }
+
+  /// Requests notification permissions, creates the high-importance Android
+  /// channel, fetches & syncs the FCM token, and displays EVERY foreground FCM
+  /// message as a real Android system tray push notification.
   Future<String?> initAndSyncToken() async {
     final ready = await initializeFirebase();
     if (!ready) {
@@ -104,10 +328,23 @@ class PushNotificationService {
       _foregroundMessageSub ??= FirebaseMessaging.onMessage.listen((
         RemoteMessage msg,
       ) async {
-        final title = msg.notification?.title ?? 'FinishX';
-        final body = msg.notification?.body ?? '';
+        final title =
+            msg.notification?.title ??
+            (msg.data['title'] as String?) ??
+            'FinishX';
+        final body =
+            msg.notification?.body ?? (msg.data['body'] as String?) ?? '';
         if (body.isEmpty) return;
         final route = msg.data['route'] as String?;
+
+        // 1. Show as a REAL Android/iOS OS system tray push notification (heads-up banner + sound)
+        await showSystemPushNotification(
+          title: title,
+          body: body,
+          payload: route,
+        );
+
+        // 2. Also persist to local notification history
         final existing = _storage
             .readList(LocalStorageDataSource.keyNotifications)
             .map(AppNotification.fromJson)
