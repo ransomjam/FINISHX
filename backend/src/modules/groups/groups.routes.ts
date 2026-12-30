@@ -21,12 +21,14 @@ groupsRouter.get('/my', groupsController.getMyGroup);
 groupsRouter.get('/discover', groupsController.discover);
 groupsRouter.get('/tasks/my', groupsController.getMyAssignedTasks);
 groupsRouter.get('/:id', groupsController.getDetails);
+groupsRouter.delete('/:id', groupsController.deleteGroup);
 groupsRouter.post('/:id/join', groupsController.joinGroup);
 groupsRouter.post(
   '/:id/members',
   validateBody(addGroupMemberSchema),
   groupsController.addMember
 );
+groupsRouter.delete('/:id/members/:memberUserId', groupsController.removeMember);
 groupsRouter.get('/:id/tasks', groupsController.getTasks);
 groupsRouter.post(
   '/:id/tasks',

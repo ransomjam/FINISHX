@@ -117,8 +117,12 @@ void main() {
       expect(find.text('End Session'), findsOneWidget);
       expect(find.byType(Slider), findsNothing);
 
-      // End Session -> Session Reflection
+      // End Session early -> confirms completion instead of assuming finished
       await tester.tap(find.text('End Session'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Have you finished your session?'), findsOneWidget);
+      await tester.tap(find.text('Yes, I Completed It'));
       await tester.pumpAndSettle();
 
       expect(find.text("How did today's session feel?"), findsOneWidget);

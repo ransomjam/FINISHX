@@ -35,17 +35,33 @@ export const addGroupMemberSchema = z.object({
     .max(120, 'Identifier is too long'),
 });
 
-export const createGroupTaskSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(2, 'Task title must be at least 2 characters')
-    .max(160, 'Task title is too long'),
-  description: z.string().trim().max(400).optional(),
-  assignedToUserId: z.string().trim().min(1).optional().nullable(),
-  assignedToIdentifier: z.string().trim().min(2).max(120).optional().nullable(),
-  dueDate: z.string().datetime().optional().nullable(),
-});
+export const createGroupTaskSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(2, 'Task title must be at least 2 characters')
+      .max(160, 'Task title is too long')
+      .optional(),
+    titles: z
+      .array(
+        z
+          .string()
+          .trim()
+          .min(2, 'Each task must be at least 2 characters')
+          .max(160, 'Task title is too long')
+      )
+      .min(1)
+      .max(15)
+      .optional(),
+    description: z.string().trim().max(400).optional(),
+    assignedToUserId: z.string().trim().min(1).optional().nullable(),
+    assignedToIdentifier: z.string().trim().min(2).max(120).optional().nullable(),
+    dueDate: z.string().datetime().optional().nullable(),
+  })
+  .refine((data) => Boolean(data.title) || Boolean(data.titles && data.titles.length > 0), {
+    message: 'Provide at least one task title',
+  });
 
 export const updateGroupTaskSchema = z.object({
   status: z.enum(['PENDING', 'COMPLETED']),

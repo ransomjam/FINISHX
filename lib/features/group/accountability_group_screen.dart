@@ -292,125 +292,131 @@ class _AccountabilityGroupScreenState
                           ),
                         ),
                       ],
-                      const SizedBox(height: 14),
-                      // Minimalistic Add Member by email or username
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: inviteCtrl,
-                              textInputAction: TextInputAction.done,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.5,
-                              ),
-                              decoration: InputDecoration(
-                                hintText: 'Add member by email or username',
-                                hintStyle: const TextStyle(
-                                  color: FinishXColors.textMuted,
-                                  fontSize: 13,
+                      if (group.isCurrentUserAdmin) ...[
+                        const SizedBox(height: 14),
+                        // Admin: Add Member by email or username
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: inviteCtrl,
+                                textInputAction: TextInputAction.done,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13.5,
                                 ),
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 13,
-                                  vertical: 10,
-                                ),
-                                filled: true,
-                                fillColor: FinishXColors.cardSurface,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: const BorderSide(
-                                    color: FinishXColors.cardBorder,
+                                decoration: InputDecoration(
+                                  hintText: 'Add member by email or username',
+                                  hintStyle: const TextStyle(
+                                    color: FinishXColors.textMuted,
+                                    fontSize: 13,
                                   ),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                  borderSide: const BorderSide(
-                                    color: FinishXColors.cardBorder,
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 13,
+                                    vertical: 10,
+                                  ),
+                                  filled: true,
+                                  fillColor: FinishXColors.cardSurface,
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                      color: FinishXColors.cardBorder,
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: const BorderSide(
+                                      color: FinishXColors.cardBorder,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            height: 40,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: FinishXColors.kineticMint,
-                                foregroundColor: const Color(0xFF061C19),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
+                            const SizedBox(width: 8),
+                            SizedBox(
+                              height: 40,
+                              child: ElevatedButton(
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: FinishXColors.kineticMint,
+                                  foregroundColor: const Color(0xFF061C19),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                 ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
+                                onPressed: isInviting
+                                    ? null
+                                    : () async {
+                                        final raw = inviteCtrl.text.trim();
+                                        if (raw.length < 2) return;
+                                        setSheetState(() {
+                                          isInviting = true;
+                                          inviteFeedback = null;
+                                        });
+                                        try {
+                                          await ref
+                                              .read(
+                                                groupControllerProvider
+                                                    .notifier,
+                                              )
+                                              .addMemberByIdentifier(
+                                                groupId: group.id,
+                                                identifier: raw,
+                                              );
+                                          inviteCtrl.clear();
+                                          setSheetState(() {
+                                            isInviting = false;
+                                            inviteIsError = false;
+                                            inviteFeedback = 'Added to group.';
+                                          });
+                                        } catch (e) {
+                                          setSheetState(() {
+                                            isInviting = false;
+                                            inviteIsError = true;
+                                            inviteFeedback = e
+                                                .toString()
+                                                .replaceFirst(
+                                                  'Exception: ',
+                                                  '',
+                                                );
+                                          });
+                                        }
+                                      },
+                                child: isInviting
+                                    ? const SizedBox(
+                                        width: 15,
+                                        height: 15,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Color(0xFF061C19),
+                                        ),
+                                      )
+                                    : const Text(
+                                        'Add',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
                               ),
-                              onPressed: isInviting
-                                  ? null
-                                  : () async {
-                                      final raw = inviteCtrl.text.trim();
-                                      if (raw.length < 2) return;
-                                      setSheetState(() {
-                                        isInviting = true;
-                                        inviteFeedback = null;
-                                      });
-                                      try {
-                                        await ref
-                                            .read(
-                                              groupControllerProvider.notifier,
-                                            )
-                                            .addMemberByIdentifier(
-                                              groupId: group.id,
-                                              identifier: raw,
-                                            );
-                                        inviteCtrl.clear();
-                                        setSheetState(() {
-                                          isInviting = false;
-                                          inviteIsError = false;
-                                          inviteFeedback = 'Added to group.';
-                                        });
-                                      } catch (e) {
-                                        setSheetState(() {
-                                          isInviting = false;
-                                          inviteIsError = true;
-                                          inviteFeedback = e
-                                              .toString()
-                                              .replaceFirst('Exception: ', '');
-                                        });
-                                      }
-                                    },
-                              child: isInviting
-                                  ? const SizedBox(
-                                      width: 15,
-                                      height: 15,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: Color(0xFF061C19),
-                                      ),
-                                    )
-                                  : const Text(
-                                      'Add',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 13,
-                                      ),
-                                    ),
+                            ),
+                          ],
+                        ),
+                        if (inviteFeedback != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            inviteFeedback!,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: inviteIsError
+                                  ? const Color(0xFFE08D82)
+                                  : FinishXColors.kineticMint,
                             ),
                           ),
                         ],
-                      ),
-                      if (inviteFeedback != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          inviteFeedback!,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: inviteIsError
-                                ? const Color(0xFFE08D82)
-                                : FinishXColors.kineticMint,
-                          ),
-                        ),
                       ],
                       const SizedBox(height: 14),
                       Text(
@@ -433,6 +439,10 @@ class _AccountabilityGroupScreenState
                           ),
                           itemBuilder: (_, index) {
                             final m = group.members[index];
+                            final canRemove =
+                                group.isCurrentUserAdmin &&
+                                !m.isAi &&
+                                !m.isCurrentUser;
                             return ListTile(
                               contentPadding: EdgeInsets.zero,
                               leading: m.isAi
@@ -460,6 +470,28 @@ class _AccountabilityGroupScreenState
                                   if (m.isAi) ...[
                                     const SizedBox(width: 6),
                                     const _SubtleAiBadge(),
+                                  ] else if (m.isAdmin) ...[
+                                    const SizedBox(width: 6),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 1.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.1,
+                                        ),
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: const Text(
+                                        'Admin',
+                                        style: TextStyle(
+                                          color: Color(0xFFC2D8D0),
+                                          fontSize: 9.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
                                   ],
                                 ],
                               ),
@@ -492,11 +524,181 @@ class _AccountabilityGroupScreenState
                                         ),
                                       ),
                                     )
-                                  : null,
+                                  : canRemove
+                                      ? IconButton(
+                                          tooltip: 'Remove member',
+                                          icon: const Icon(
+                                            Icons.person_remove_outlined,
+                                            size: 19,
+                                            color: FinishXColors.mutedBrick,
+                                          ),
+                                          onPressed: () async {
+                                            final confirmed =
+                                                await showDialog<bool>(
+                                                  context: ctx,
+                                                  builder: (dCtx) => AlertDialog(
+                                                    backgroundColor:
+                                                        const Color(0xFF0E2621),
+                                                    title: const Text(
+                                                      'Remove member?',
+                                                      style: TextStyle(
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                    content: Text(
+                                                      'Remove ${m.displayName} from ${group.name}?',
+                                                      style: const TextStyle(
+                                                        color: Colors.white70,
+                                                      ),
+                                                    ),
+                                                    actions: [
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(
+                                                              dCtx,
+                                                            ).pop(false),
+                                                        child: const Text(
+                                                          'Cancel',
+                                                        ),
+                                                      ),
+                                                      TextButton(
+                                                        onPressed: () =>
+                                                            Navigator.of(
+                                                              dCtx,
+                                                            ).pop(true),
+                                                        child: const Text(
+                                                          'Remove',
+                                                          style: TextStyle(
+                                                            color: FinishXColors
+                                                                .mutedBrick,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                );
+                                            if (confirmed == true) {
+                                              try {
+                                                await ref
+                                                    .read(
+                                                      groupControllerProvider
+                                                          .notifier,
+                                                    )
+                                                    .removeMember(
+                                                      groupId: group.id,
+                                                      memberUserId: m.id,
+                                                    );
+                                              } catch (e) {
+                                                if (ctx.mounted) {
+                                                  ScaffoldMessenger.of(
+                                                    ctx,
+                                                  ).showSnackBar(
+                                                    SnackBar(
+                                                      content: Text(
+                                                        e.toString(),
+                                                      ),
+                                                    ),
+                                                  );
+                                                }
+                                              }
+                                            }
+                                          },
+                                        )
+                                      : null,
                             );
                           },
                         ),
                       ),
+                      if (group.isCurrentUserAdmin) ...[
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: FinishXColors.mutedBrick,
+                              side: BorderSide(
+                                color: FinishXColors.mutedBrick.withValues(
+                                  alpha: 0.45,
+                                ),
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 18,
+                            ),
+                            label: const Text(
+                              'Delete Group',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13.5,
+                              ),
+                            ),
+                            onPressed: () async {
+                              final confirmed = await showDialog<bool>(
+                                context: ctx,
+                                builder: (dCtx) => AlertDialog(
+                                  backgroundColor: const Color(0xFF0E2621),
+                                  title: const Text(
+                                    'Delete group?',
+                                    style: TextStyle(color: Colors.white),
+                                  ),
+                                  content: Text(
+                                    'This permanently deletes "${group.name}", its chat history, and its group tasks.',
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                    ),
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dCtx).pop(false),
+                                      child: const Text('Cancel'),
+                                    ),
+                                    TextButton(
+                                      onPressed: () =>
+                                          Navigator.of(dCtx).pop(true),
+                                      child: const Text(
+                                        'Delete',
+                                        style: TextStyle(
+                                          color: FinishXColors.mutedBrick,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                              if (confirmed == true) {
+                                try {
+                                  await ref
+                                      .read(groupControllerProvider.notifier)
+                                      .deleteGroup(group.id);
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  if (mounted) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text('Deleted ${group.name}'),
+                                      ),
+                                    );
+                                  }
+                                } catch (e) {
+                                  if (ctx.mounted) {
+                                    ScaffoldMessenger.of(ctx).showSnackBar(
+                                      SnackBar(content: Text(e.toString())),
+                                    );
+                                  }
+                                }
+                              }
+                            },
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -510,6 +712,7 @@ class _AccountabilityGroupScreenState
 
   Future<void> _openGroupTasksSheet(AccountabilityGroup initialGroup) async {
     final titleCtrl = TextEditingController();
+    final queuedTitles = <String>[];
     String? selectedAssigneeId;
     DateTime? selectedDueDate;
     bool showAssignForm = ref
@@ -641,35 +844,141 @@ class _AccountabilityGroupScreenState
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              TextField(
-                                controller: titleCtrl,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 14,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'What needs to be finished?',
-                                  hintStyle: const TextStyle(
-                                    color: FinishXColors.textMuted,
-                                    fontSize: 13.5,
-                                  ),
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 10,
-                                  ),
-                                  filled: true,
-                                  fillColor: const Color(0xFF071D19),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                    borderSide: const BorderSide(
-                                      color: FinishXColors.cardBorder,
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: TextField(
+                                      controller: titleCtrl,
+                                      textCapitalization:
+                                          TextCapitalization.sentences,
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (val) {
+                                        final t = val.trim();
+                                        if (t.length >= 2) {
+                                          setSheetState(() {
+                                            queuedTitles.add(t);
+                                            titleCtrl.clear();
+                                          });
+                                        }
+                                      },
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                      ),
+                                      decoration: InputDecoration(
+                                        hintText:
+                                            'Add task (tap + to queue more)',
+                                        hintStyle: const TextStyle(
+                                          color: FinishXColors.textMuted,
+                                          fontSize: 13,
+                                        ),
+                                        isDense: true,
+                                        contentPadding:
+                                            const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 10,
+                                            ),
+                                        filled: true,
+                                        fillColor: const Color(0xFF071D19),
+                                        border: OutlineInputBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          borderSide: const BorderSide(
+                                            color: FinishXColors.cardBorder,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
+                                  const SizedBox(width: 6),
+                                  InkWell(
+                                    onTap: () {
+                                      final t = titleCtrl.text.trim();
+                                      if (t.length >= 2) {
+                                        setSheetState(() {
+                                          queuedTitles.add(t);
+                                          titleCtrl.clear();
+                                        });
+                                      }
+                                    },
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Container(
+                                      height: 38,
+                                      width: 38,
+                                      decoration: BoxDecoration(
+                                        color: FinishXColors.kineticMint
+                                            .withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: FinishXColors.kineticMint
+                                              .withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        Icons.add_rounded,
+                                        size: 20,
+                                        color: FinishXColors.kineticMint,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
+                              if (queuedTitles.isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 6,
+                                  children: queuedTitles.asMap().entries.map((
+                                    entry,
+                                  ) {
+                                    return Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF0E2E27),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: FinishXColors.kineticMint
+                                              .withValues(alpha: 0.28),
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Flexible(
+                                            child: Text(
+                                              entry.value,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                fontSize: 12,
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 5),
+                                          GestureDetector(
+                                            onTap: () => setSheetState(
+                                              () => queuedTitles.removeAt(
+                                                entry.key,
+                                              ),
+                                            ),
+                                            child: const Icon(
+                                              Icons.close_rounded,
+                                              size: 14,
+                                              color:
+                                                  FinishXColors.textSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ],
                               const SizedBox(height: 10),
                               SizedBox(
                                 height: 32,
@@ -793,8 +1102,14 @@ class _AccountabilityGroupScreenState
                                     onPressed: isSaving
                                         ? null
                                         : () async {
-                                            final title = titleCtrl.text.trim();
-                                            if (title.length < 2) return;
+                                            final pendingDraft = titleCtrl.text
+                                                .trim();
+                                            final allTitles = <String>[
+                                              ...queuedTitles,
+                                              if (pendingDraft.length >= 2)
+                                                pendingDraft,
+                                            ];
+                                            if (allTitles.isEmpty) return;
                                             setSheetState(
                                               () => isSaving = true,
                                             );
@@ -804,14 +1119,15 @@ class _AccountabilityGroupScreenState
                                                     groupControllerProvider
                                                         .notifier,
                                                   )
-                                                  .createTask(
+                                                  .createTasks(
                                                     groupId: group.id,
-                                                    title: title,
+                                                    titles: allTitles,
                                                     assignedToUserId:
                                                         selectedAssigneeId,
                                                     dueDate: selectedDueDate,
                                                   );
                                               titleCtrl.clear();
+                                              queuedTitles.clear();
                                               setSheetState(() {
                                                 isSaving = false;
                                                 selectedDueDate = null;
@@ -841,9 +1157,13 @@ class _AccountabilityGroupScreenState
                                               color: Color(0xFF061C19),
                                             ),
                                           )
-                                        : const Text(
-                                            'Add Task',
-                                            style: TextStyle(
+                                        : Text(
+                                            queuedTitles.length > 1
+                                                ? 'Assign ${queuedTitles.length} Tasks'
+                                                : queuedTitles.length == 1
+                                                ? 'Assign Tasks'
+                                                : 'Add Task',
+                                            style: const TextStyle(
                                               fontWeight: FontWeight.w800,
                                               fontSize: 12.5,
                                             ),

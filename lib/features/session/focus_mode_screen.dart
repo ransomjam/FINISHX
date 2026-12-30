@@ -30,14 +30,22 @@ class FocusModeScreen extends ConsumerStatefulWidget {
 }
 
 class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
-  // Timer state (defaults to 13m 15s to match reference mockup "13.15")
-  static const int _totalDurationSeconds = 25 * 60;
-  int _remainingSeconds = 13 * 60 + 15;
+  int _totalDurationSeconds = 25 * 60;
+  int _remainingSeconds = 25 * 60;
+  bool _initializedDuration = false;
   bool _isRunning = false;
-  int _currentInterval = 2;
+  int _currentInterval = 1;
   static const int _totalIntervals = 4;
   Timer? _timer;
   bool _isEnding = false;
+
+  void _syncInitialDurationIfNeeded(int sessionDurationMinutes) {
+    if (_initializedDuration) return;
+    _initializedDuration = true;
+    final mins = sessionDurationMinutes.clamp(5, 240);
+    _totalDurationSeconds = mins * 60;
+    _remainingSeconds = mins * 60;
+  }
 
   @override
   void dispose() {
@@ -52,6 +60,10 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
     } else {
       setState(() => _isRunning = true);
       _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
         if (_remainingSeconds > 0) {
           setState(() => _remainingSeconds--);
         } else {
@@ -60,6 +72,30 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
         }
       });
     }
+  }
+
+  Future<void> _addTimeMinutes(String sessionId, int addMinutes) async {
+    final addedSeconds = addMinutes * 60;
+    setState(() {
+      _totalDurationSeconds += addedSeconds;
+      _remainingSeconds += addedSeconds;
+    });
+    try {
+      await ref
+          .read(journeyWorkspaceProvider.notifier)
+          .extendActiveSession(sessionId: sessionId, addMinutes: addMinutes);
+    } catch (_) {
+      // Keep local extended timer running even if offline
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text('Added +$addMinutes minutes to your focus session.'),
+        ),
+      );
   }
 
   void _resetTimer() {
@@ -79,13 +115,130 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
     _timer?.cancel();
   }
 
-  Future<void> _endCommitmentSession(String sessionId) async {
+  Future<void> _onEndSessionTapped(String sessionId) async {
+    // Never assume the session is completed if time still remains!
+    if (_remainingSeconds > 0) {
+      final wasRunning = _isRunning;
+      if (wasRunning) {
+        _timer?.cancel();
+        setState(() => _isRunning = false);
+      }
+
+      final remMin = (_remainingSeconds / 60).ceil();
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF0E2621),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: FinishXColors.cardBorder),
+          ),
+          title: const Text(
+            'Have you finished your session?',
+            style: TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 18,
+            ),
+          ),
+          content: Text(
+            'You still have $remMin ${remMin == 1 ? 'minute' : 'minutes'} left. Keep going until you finish your work, or add more time if you need it.',
+            style: const TextStyle(
+              color: Color(0xFFC2D8D0),
+              fontSize: 13.5,
+              height: 1.4,
+            ),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          actions: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: FinishXColors.kineticMint,
+                    foregroundColor: const Color(0xFF061C19),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop('keep'),
+                  child: const Text(
+                    'Keep Focusing',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.white,
+                    side: const BorderSide(color: FinishXColors.cardBorder),
+                    padding: const EdgeInsets.symmetric(vertical: 11),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () => Navigator.of(ctx).pop('complete'),
+                  child: const Text(
+                    'Yes, I Completed It',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop('discard'),
+                  child: const Text(
+                    'Leave Without Completing',
+                    style: TextStyle(
+                      color: FinishXColors.mutedBrick,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted) return;
+      if (choice == 'complete') {
+        await _completeCommitmentSession(sessionId);
+      } else if (choice == 'discard') {
+        await _discardCommitmentSession(sessionId);
+      } else {
+        // Keep focusing — resume timer if it was running
+        if (wasRunning) _togglePlayPause();
+      }
+      return;
+    }
+
+    await _completeCommitmentSession(sessionId);
+  }
+
+  Future<void> _completeCommitmentSession(String sessionId) async {
     _timer?.cancel();
     setState(() => _isEnding = true);
     try {
       await ref.read(journeyWorkspaceProvider.notifier).endSession(sessionId);
       if (!mounted) return;
       context.go('/session-reflection/$sessionId');
+    } finally {
+      if (mounted) setState(() => _isEnding = false);
+    }
+  }
+
+  Future<void> _discardCommitmentSession(String sessionId) async {
+    _timer?.cancel();
+    setState(() => _isEnding = true);
+    try {
+      await ref
+          .read(journeyWorkspaceProvider.notifier)
+          .discardIncompleteSession(sessionId);
+      if (!mounted) return;
+      context.go('/home');
     } finally {
       if (mounted) setState(() => _isEnding = false);
     }
@@ -118,12 +271,18 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
     final user = auth.user;
     final textTheme = Theme.of(context).textTheme;
 
+    if (activeSession != null) {
+      _syncInitialDurationIfNeeded(activeSession.durationMinutes);
+    }
+
     final minutes = _remainingSeconds ~/ 60;
     final seconds = _remainingSeconds % 60;
     final formattedTime =
         '${minutes.toString().padLeft(2, '0')}.${seconds.toString().padLeft(2, '0')}';
-    final progress =
-        1.0 - (_remainingSeconds / _totalDurationSeconds).clamp(0.0, 1.0);
+    final progress = _totalDurationSeconds > 0
+        ? 1.0 - (_remainingSeconds / _totalDurationSeconds).clamp(0.0, 1.0)
+        : 0.0;
+    final totalPlannedMinutes = (_totalDurationSeconds / 60).round();
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -310,7 +469,7 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
                                           ),
                                           const SizedBox(height: 2),
                                           Text(
-                                            '${activeSession.durationMinutes} minutes',
+                                            '$totalPlannedMinutes minutes',
                                             style: textTheme.bodySmall
                                                 ?.copyWith(
                                                   color: FinishXColors
@@ -449,7 +608,7 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
 
                                     const SizedBox(height: 12),
 
-                                    // "Stay focus for 25 min" pill chip
+                                    // Dynamic "Stay focused for X min" pill chip
                                     Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 16,
@@ -460,9 +619,9 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
                                             .withValues(alpha: 0.12),
                                         borderRadius: BorderRadius.circular(99),
                                       ),
-                                      child: const Text(
-                                        'Stay focus for 25 min',
-                                        style: TextStyle(
+                                      child: Text(
+                                        'Stay focused for $totalPlannedMinutes min',
+                                        style: const TextStyle(
                                           color: FinishXColors.kineticMint,
                                           fontSize: 12.5,
                                           fontWeight: FontWeight.w600,
@@ -470,7 +629,62 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
                                       ),
                                     ),
 
-                                    const SizedBox(height: 22),
+                                    const SizedBox(height: 12),
+
+                                    // Quick "+ Add Time" buttons (+10m, +20m, +30m)
+                                    Wrap(
+                                      spacing: 8,
+                                      runSpacing: 8,
+                                      alignment: WrapAlignment.center,
+                                      children: [10, 20, 30].map((mins) {
+                                        return InkWell(
+                                          onTap: () => _addTimeMinutes(
+                                            activeSession.id,
+                                            mins,
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            99,
+                                          ),
+                                          child: Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 6,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFF0C241D),
+                                              borderRadius:
+                                                  BorderRadius.circular(99),
+                                              border: Border.all(
+                                                color: FinishXColors.kineticMint
+                                                    .withValues(alpha: 0.35),
+                                              ),
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                const Icon(
+                                                  Icons.add_rounded,
+                                                  size: 14,
+                                                  color:
+                                                      FinishXColors.kineticMint,
+                                                ),
+                                                const SizedBox(width: 2),
+                                                Text(
+                                                  '$mins min',
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 12,
+                                                    fontWeight: FontWeight.w700,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        );
+                                      }).toList(),
+                                    ),
+
+                                    const SizedBox(height: 18),
 
                                     // Capsule Controls matching mockup
                                     Container(
@@ -559,7 +773,7 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
                           isLoading: _isEnding,
                           suffixIcon: Icons.check_circle_rounded,
                           onPressed: () =>
-                              _endCommitmentSession(activeSession.id),
+                              _onEndSessionTapped(activeSession.id),
                         ),
                       ),
                     ],

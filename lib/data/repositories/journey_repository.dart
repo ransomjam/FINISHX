@@ -430,6 +430,89 @@ class JourneyRepository {
     return startedSession;
   }
 
+  /// Extends an in-progress session's planned end time by [addMinutes] (e.g. +15m, +20m, +30m).
+  Future<Session> extendActiveSession({
+    required String sessionId,
+    required int addMinutes,
+    required DateTime now,
+  }) async {
+    final sessions = getSessions();
+    Session? updatedSession;
+    final updated = sessions.map((s) {
+      if (s.id == sessionId && s.status == SessionStatus.inProgress) {
+        final currentEndTotal = s.plannedEndHour * 60 + s.plannedEndMinute;
+        final newEndTotal = (currentEndTotal + addMinutes).clamp(
+          s.plannedStartHour * 60 + s.plannedStartMinute + 5,
+          23 * 60 + 59,
+        );
+        updatedSession = s.copyWith(
+          plannedEndHour: newEndTotal ~/ 60,
+          plannedEndMinute: newEndTotal % 60,
+        );
+        return updatedSession!;
+      }
+      return s;
+    }).toList();
+
+    if (updatedSession == null) {
+      throw StateError('Active session not found: $sessionId');
+    }
+
+    await _storage.writeList(
+      LocalStorageDataSource.keySessions,
+      updated.map((s) => s.toJson()).toList(),
+    );
+    return updatedSession!;
+  }
+
+  /// Discards an incomplete/prematurely ended session WITHOUT marking it completed.
+  /// - If it had a scheduled slot today matching the journey's commitment days,
+  ///   resets it back to `planned` (so the user can still finish it later today).
+  /// - Otherwise removes the ad-hoc incomplete session cleanly.
+  Future<void> discardIncompleteSession({
+    required String sessionId,
+    required DateTime now,
+  }) async {
+    final journey = getOpenJourney();
+    final sessions = getSessions();
+    final target = sessions.where((s) => s.id == sessionId).firstOrNull;
+    if (target == null) return;
+
+    final matchesScheduledSlot =
+        journey != null &&
+        journey.schedule.days.any(
+          (d) =>
+              d.weekday == target.scheduledDate.weekday &&
+              d.startHour == target.plannedStartHour &&
+              d.startMinute == target.plannedStartMinute,
+        );
+
+    final updated = matchesScheduledSlot
+        ? sessions
+              .map(
+                (s) => s.id == sessionId
+                    ? Session(
+                        id: s.id,
+                        journeyId: s.journeyId,
+                        scheduledDate: s.scheduledDate,
+                        plannedStartHour: s.plannedStartHour,
+                        plannedStartMinute: s.plannedStartMinute,
+                        plannedEndHour: s.plannedEndHour,
+                        plannedEndMinute: s.plannedEndMinute,
+                        status: SessionStatus.planned,
+                        syncState: s.syncState,
+                      )
+                    : s,
+              )
+              .toList()
+        : sessions.where((s) => s.id != sessionId).toList();
+
+    await _storage.writeList(
+      LocalStorageDataSource.keySessions,
+      updated.map((s) => s.toJson()).toList(),
+    );
+  }
+
   Future<Session> endSession({
     required String sessionId,
     required DateTime now,

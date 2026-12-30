@@ -43,6 +43,11 @@ abstract interface class GroupRepository {
     required String groupId,
     required String identifier,
   });
+  Future<GroupDetailsBundle> removeMember({
+    required String groupId,
+    required String memberUserId,
+  });
+  Future<void> deleteGroup(String groupId);
   Future<GroupDetailsBundle> createPublicGroup({
     required String name,
     String? description,
@@ -57,9 +62,9 @@ abstract interface class GroupRepository {
     required User user,
     required DateTime now,
   });
-  Future<GroupTask> createTask({
+  Future<List<GroupTask>> createTasks({
     required String groupId,
-    required String title,
+    required List<String> titles,
     String? assignedToUserId,
     String? assignedToIdentifier,
     DateTime? dueDate,
@@ -267,6 +272,43 @@ class HybridCloudGroupRepository implements GroupRepository {
   }
 
   @override
+  Future<GroupDetailsBundle> removeMember({
+    required String groupId,
+    required String memberUserId,
+  }) async {
+    final res = await _api.delete(
+      '/groups/$groupId/members/$memberUserId',
+      authenticated: true,
+    );
+    final data = res['data'] as Map<String, dynamic>;
+    final bundle = _parseGroupBundle(data);
+    if (getAssignedGroup()?.id == groupId) {
+      await _persistActiveBundle(bundle);
+    }
+    return bundle;
+  }
+
+  @override
+  Future<void> deleteGroup(String groupId) async {
+    if (_api.hasSessionTokens) {
+      await _api.delete('/groups/$groupId', authenticated: true);
+    }
+    if (getAssignedGroup()?.id == groupId) {
+      await _storage.writeObject(LocalStorageDataSource.keyGroup, null);
+      await _storage.writeList(LocalStorageDataSource.keyFeed, const []);
+      await _storage.writeList(LocalStorageDataSource.keyGroupMessages, const []);
+      await _storage.writeList(LocalStorageDataSource.keyGroupTasks, const []);
+    }
+    final remainingMyTasks = getMyAssignedTasks()
+        .where((t) => t.groupId != groupId)
+        .toList();
+    await _storage.writeList(
+      LocalStorageDataSource.keyMyAssignedTasks,
+      remainingMyTasks.map((t) => t.toJson()).toList(),
+    );
+  }
+
+  @override
   Future<GroupDetailsBundle> createPublicGroup({
     required String name,
     String? description,
@@ -305,7 +347,7 @@ class HybridCloudGroupRepository implements GroupRepository {
       name: cleanName,
       description: description?.trim(),
       category: resolvedCategory,
-      memberCount: 1,
+      memberCount: 2,
       league: LeagueTier.foundation,
       sampleHealthScore: 100,
       members: [
@@ -315,9 +357,18 @@ class HybridCloudGroupRepository implements GroupRepository {
           initials: user.initials,
           joinedAt: now,
           isCurrentUser: true,
+          isAdmin: true,
+        ),
+        GroupMember(
+          id: 'finishx_coach',
+          displayName: 'FinishX Coach',
+          initials: 'FX',
+          joinedAt: now,
+          isAi: true,
         ),
       ],
       isMember: true,
+      isCurrentUserAdmin: true,
       isDemoGroup: false,
     );
     final bundle = GroupDetailsBundle(
@@ -397,13 +448,13 @@ class HybridCloudGroupRepository implements GroupRepository {
       return remote.group;
     }
 
-    // Offline / local fallback: create a real solo group containing ONLY this user (zero fake members)
+    // Offline / local fallback: user + FinishX Coach
     final soloGroup = AccountabilityGroup(
       id: 'grp_${category.name}_local',
       name: '${category.label} Group #1',
       description: 'Active ${category.label.toLowerCase()} accountability circle.',
       category: category,
-      memberCount: 1,
+      memberCount: 2,
       league: LeagueTier.foundation,
       sampleHealthScore: 100,
       members: [
@@ -413,9 +464,18 @@ class HybridCloudGroupRepository implements GroupRepository {
           initials: user.initials,
           joinedAt: now,
           isCurrentUser: true,
+          isAdmin: true,
+        ),
+        GroupMember(
+          id: 'finishx_coach',
+          displayName: 'FinishX Coach',
+          initials: 'FX',
+          joinedAt: now,
+          isAi: true,
         ),
       ],
       isMember: true,
+      isCurrentUserAdmin: true,
       isDemoGroup: false,
     );
 
@@ -528,17 +588,24 @@ class HybridCloudGroupRepository implements GroupRepository {
   }
 
   @override
-  Future<GroupTask> createTask({
+  Future<List<GroupTask>> createTasks({
     required String groupId,
-    required String title,
+    required List<String> titles,
     String? assignedToUserId,
     String? assignedToIdentifier,
     DateTime? dueDate,
   }) async {
+    final cleaned = titles
+        .map((t) => t.trim())
+        .where((t) => t.length >= 2)
+        .toList();
+    if (cleaned.isEmpty) return const [];
+
     final res = await _api.post(
       '/groups/$groupId/tasks',
       body: {
-        'title': title.trim(),
+        if (cleaned.length == 1) 'title': cleaned.first,
+        if (cleaned.length > 1) 'titles': cleaned,
         if (assignedToUserId != null && assignedToUserId.isNotEmpty)
           'assignedToUserId': assignedToUserId,
         if (assignedToIdentifier != null && assignedToIdentifier.trim().isNotEmpty)
@@ -548,22 +615,30 @@ class HybridCloudGroupRepository implements GroupRepository {
       authenticated: true,
     );
     final data = res['data'] as Map<String, dynamic>;
-    final task = GroupTask.fromJson(data);
+    final rawList = data['tasks'] as List<dynamic>?;
+    final createdTasks = rawList != null && rawList.isNotEmpty
+        ? rawList
+              .whereType<Map<String, dynamic>>()
+              .map(GroupTask.fromJson)
+              .toList()
+        : [GroupTask.fromJson(data)];
+
     if (getAssignedGroup()?.id == groupId) {
-      final updated = [task, ...getGroupTasks()];
+      final updated = [...createdTasks, ...getGroupTasks()];
       await _storage.writeList(
         LocalStorageDataSource.keyGroupTasks,
         updated.map((t) => t.toJson()).toList(),
       );
     }
-    if (task.isAssignedToMe) {
-      final myUpdated = [task, ...getMyAssignedTasks()];
+    final assignedToMe = createdTasks.where((t) => t.isAssignedToMe).toList();
+    if (assignedToMe.isNotEmpty) {
+      final myUpdated = [...assignedToMe, ...getMyAssignedTasks()];
       await _storage.writeList(
         LocalStorageDataSource.keyMyAssignedTasks,
         myUpdated.map((t) => t.toJson()).toList(),
       );
     }
-    return task;
+    return createdTasks;
   }
 
   @override
@@ -668,6 +743,9 @@ class HybridCloudGroupRepository implements GroupRepository {
       final isAi =
           (m['isAi'] as bool?) ??
           (name.trim().toLowerCase() == 'finishx coach');
+      final isAdmin =
+          (m['isAdmin'] as bool?) ??
+          ((m['role'] as String?)?.toUpperCase() == 'LEADER');
       final initials = isAi ? 'FX' : _initialsFor(name);
       return GroupMember(
         id: (m['id'] as String?) ?? '',
@@ -679,8 +757,26 @@ class HybridCloudGroupRepository implements GroupRepository {
             DateTime.now(),
         isCurrentUser: (m['isCurrentUser'] as bool?) ?? false,
         isAi: isAi,
+        isAdmin: isAdmin,
       );
     }).toList();
+
+    // Always ensure FinishX Coach is visible as part of the group
+    if (!members.any((m) => m.isAi)) {
+      members.add(
+        GroupMember(
+          id: 'finishx_coach',
+          displayName: 'FinishX Coach',
+          initials: 'FX',
+          joinedAt: DateTime.now(),
+          isAi: true,
+        ),
+      );
+    }
+
+    final isCurrentUserAdmin =
+        (data['isCurrentUserAdmin'] as bool?) ??
+        members.any((m) => m.isCurrentUser && m.isAdmin);
 
     final recentFeed = (data['recentFeed'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()
@@ -702,6 +798,7 @@ class HybridCloudGroupRepository implements GroupRepository {
       sampleHealthScore: (data['healthScore'] as int?) ?? 100,
       members: members,
       isMember: (data['isMember'] as bool?) ?? true,
+      isCurrentUserAdmin: isCurrentUserAdmin,
       messageCount: (data['messageCount'] as int?) ?? recentMessages.length,
       activityCount: (data['activityCount'] as int?) ?? recentFeed.length,
       recentFeed: recentFeed,

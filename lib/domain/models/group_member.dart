@@ -7,6 +7,7 @@ class GroupMember {
     this.avatarUrl,
     this.isCurrentUser = false,
     this.isAi = false,
+    this.isAdmin = false,
   });
 
   final String id;
@@ -16,6 +17,7 @@ class GroupMember {
   final String? avatarUrl;
   final bool isCurrentUser;
   final bool isAi;
+  final bool isAdmin;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -25,6 +27,7 @@ class GroupMember {
     'avatarUrl': avatarUrl,
     'isCurrentUser': isCurrentUser,
     'isAi': isAi,
+    'isAdmin': isAdmin,
   };
 
   factory GroupMember.fromJson(Map<String, dynamic> json) {
@@ -39,6 +42,9 @@ class GroupMember {
       isAi:
           (json['isAi'] as bool?) ??
           (name.trim().toLowerCase() == 'finishx coach'),
+      isAdmin:
+          (json['isAdmin'] as bool?) ??
+          ((json['role'] as String?)?.toUpperCase() == 'LEADER'),
     );
   }
 }

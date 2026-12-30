@@ -61,7 +61,11 @@ void main() {
       final group = container.read(groupControllerProvider).group;
       expect(group, isNotNull);
       expect(group!.category, JourneyCategory.softwareEngineering);
-      expect(group.memberCount, 1);
+      expect(group.memberCount, 2);
+      expect(
+        group.members.any((m) => m.isAi && m.displayName == 'FinishX Coach'),
+        isTrue,
+      );
 
       // Account isolation check: signing into a different account wipes prior account data
       await container.read(authControllerProvider.notifier).signOut();

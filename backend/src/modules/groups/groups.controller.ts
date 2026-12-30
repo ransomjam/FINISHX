@@ -70,6 +70,31 @@ export class GroupsController {
     }
   }
 
+  async removeMember(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await groupsService.removeMember(
+        req.params.id,
+        req.user!.userId,
+        req.params.memberUserId
+      );
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteGroup(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await groupsService.deleteGroup(
+        req.params.id,
+        req.user!.userId
+      );
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getMyAssignedTasks(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const tasks = await groupsService.getMyAssignedTasks(req.user!.userId);

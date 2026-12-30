@@ -14,6 +14,7 @@ class AccountabilityGroup {
     required this.members,
     this.description,
     this.isMember = true,
+    this.isCurrentUserAdmin = false,
     this.messageCount = 0,
     this.activityCount = 0,
     this.recentFeed = const [],
@@ -30,6 +31,7 @@ class AccountabilityGroup {
   final int sampleHealthScore;
   final List<GroupMember> members;
   final bool isMember;
+  final bool isCurrentUserAdmin;
   final int messageCount;
   final int activityCount;
   final List<FeedActivity> recentFeed;
@@ -40,6 +42,7 @@ class AccountabilityGroup {
     int? memberCount,
     List<GroupMember>? members,
     bool? isMember,
+    bool? isCurrentUserAdmin,
     int? messageCount,
     int? activityCount,
     List<FeedActivity>? recentFeed,
@@ -55,6 +58,7 @@ class AccountabilityGroup {
       sampleHealthScore: sampleHealthScore,
       members: members ?? this.members,
       isMember: isMember ?? this.isMember,
+      isCurrentUserAdmin: isCurrentUserAdmin ?? this.isCurrentUserAdmin,
       messageCount: messageCount ?? this.messageCount,
       activityCount: activityCount ?? this.activityCount,
       recentFeed: recentFeed ?? this.recentFeed,
@@ -73,6 +77,7 @@ class AccountabilityGroup {
     'sampleHealthScore': sampleHealthScore,
     'members': members.map((m) => m.toJson()).toList(),
     'isMember': isMember,
+    'isCurrentUserAdmin': isCurrentUserAdmin,
     'messageCount': messageCount,
     'activityCount': activityCount,
     'isDemoGroup': isDemoGroup,
@@ -91,6 +96,7 @@ class AccountabilityGroup {
             .map((e) => GroupMember.fromJson(e as Map<String, dynamic>))
             .toList(),
         isMember: json['isMember'] as bool? ?? true,
+        isCurrentUserAdmin: json['isCurrentUserAdmin'] as bool? ?? false,
         messageCount: json['messageCount'] as int? ?? 0,
         activityCount: json['activityCount'] as int? ?? 0,
         isDemoGroup: json['isDemoGroup'] as bool? ?? false,

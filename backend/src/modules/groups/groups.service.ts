@@ -438,9 +438,42 @@ export class GroupsService {
     }));
   }
 
+  private async ensureGroupHasAdmin(groupId: string): Promise<void> {
+    const existingLeader = await prisma.groupMember.findFirst({
+      where: {
+        groupId,
+        role: 'LEADER',
+        user: { isAi: false },
+      },
+      select: { id: true },
+    });
+    if (existingLeader) return;
+
+    const earliestHuman = await prisma.groupMember.findFirst({
+      where: {
+        groupId,
+        user: { isAi: false },
+      },
+      orderBy: { joinedAt: 'asc' },
+      select: { id: true },
+    });
+    if (earliestHuman) {
+      await prisma.groupMember.update({
+        where: { id: earliestHuman.id },
+        data: { role: 'LEADER' },
+      });
+    }
+  }
+
   async getGroupDetails(groupId: string, userId: string) {
-    // Lazily ensure FinishX Coach is present in existing groups too
-    await aiCoachService.ensureCoachInGroup(groupId).catch(() => {});
+    // Always guarantee FinishX Coach is a member of this group
+    try {
+      await aiCoachService.ensureCoachInGroup(groupId);
+    } catch (err) {
+      logger.error(`Failed to ensure FinishX Coach in group ${groupId}:`, err);
+    }
+
+    await this.ensureGroupHasAdmin(groupId).catch(() => {});
 
     const group = await prisma.accountabilityGroup.findUnique({
       where: { id: groupId },
@@ -511,7 +544,9 @@ export class GroupsService {
       throw new NotFoundError('Accountability group not found');
     }
 
-    const isMember = group.members.some((m) => m.userId === userId);
+    const currentMembership = group.members.find((m) => m.userId === userId);
+    const isMember = Boolean(currentMembership);
+    const isCurrentUserAdmin = currentMembership?.role === 'LEADER';
 
     // If an active group has no messages yet, trigger FinishX Coach's welcome spark asynchronously
     if (group._count.messages === 0 && isMember) {
@@ -531,12 +566,15 @@ export class GroupsService {
       activityCount: group._count.feed,
       taskCount: group._count.tasks,
       isMember,
+      isCurrentUserAdmin,
       members: group.members.map((m) => ({
         id: m.user.id,
         name: m.user.name,
         firstName: m.user.firstName,
         avatarUrl: m.user.avatarUrl,
         joinedAt: m.joinedAt,
+        role: m.role,
+        isAdmin: m.role === 'LEADER',
         isCurrentUser: m.user.id === userId,
         isAi: Boolean(m.user.isAi),
       })),
@@ -654,11 +692,16 @@ export class GroupsService {
       throw new NotFoundError('Accountability group not found');
     }
 
+    await this.ensureGroupHasAdmin(groupId).catch(() => {});
+
     const actorMembership = await prisma.groupMember.findUnique({
       where: { groupId_userId: { groupId, userId: actorUserId } },
     });
     if (!actorMembership) {
       throw new ForbiddenError('Join this group first to add members');
+    }
+    if (actorMembership.role !== 'LEADER') {
+      throw new ForbiddenError('Only the group admin can add members');
     }
 
     const target = await this.findUserByIdentifier(rawIdentifier);
@@ -730,6 +773,104 @@ export class GroupsService {
         email: target.email,
       },
     };
+  }
+
+  /**
+   * Admin removes a human member from the group (FinishX Coach cannot be removed).
+   */
+  async removeMember(
+    groupId: string,
+    actorUserId: string,
+    memberUserId: string
+  ) {
+    const group = await prisma.accountabilityGroup.findUnique({
+      where: { id: groupId },
+      select: { id: true, name: true },
+    });
+    if (!group) {
+      throw new NotFoundError('Accountability group not found');
+    }
+
+    await this.ensureGroupHasAdmin(groupId).catch(() => {});
+
+    const actorMembership = await prisma.groupMember.findUnique({
+      where: { groupId_userId: { groupId, userId: actorUserId } },
+    });
+    if (!actorMembership || actorMembership.role !== 'LEADER') {
+      throw new ForbiddenError('Only the group admin can remove members');
+    }
+
+    if (memberUserId === actorUserId) {
+      throw new BadRequestError('Admin cannot remove themselves. Delete the group instead.');
+    }
+
+    const targetMembership = await prisma.groupMember.findUnique({
+      where: { groupId_userId: { groupId, userId: memberUserId } },
+      include: { user: { select: { id: true, name: true, firstName: true, isAi: true } } },
+    });
+    if (!targetMembership) {
+      throw new NotFoundError('Member not found in this group');
+    }
+    if (targetMembership.user.isAi) {
+      throw new BadRequestError('FinishX Coach is part of every group and cannot be removed');
+    }
+
+    await prisma.groupMember.delete({
+      where: { id: targetMembership.id },
+    });
+
+    // Unassign pending tasks in this group owned by the removed member
+    await prisma.groupTask.updateMany({
+      where: { groupId, assignedToId: memberUserId, status: 'PENDING' },
+      data: { assignedToId: null },
+    });
+
+    const actor = await prisma.user.findUnique({
+      where: { id: actorUserId },
+      select: { name: true, firstName: true },
+    });
+    const actorName = actor?.firstName || actor?.name || 'Admin';
+    const targetName = targetMembership.user.firstName || targetMembership.user.name;
+
+    await prisma.feedActivity.create({
+      data: {
+        groupId,
+        userId: actorUserId,
+        type: 'PROGRESS_SHARED',
+        message: `${actorName} removed ${targetName} from ${group.name}.`,
+      },
+    });
+
+    return this.getGroupDetails(groupId, actorUserId);
+  }
+
+  /**
+   * Admin deletes the entire group (cascades memberships, chat messages, tasks, and feed).
+   */
+  async deleteGroup(groupId: string, actorUserId: string) {
+    const group = await prisma.accountabilityGroup.findUnique({
+      where: { id: groupId },
+      select: { id: true, name: true },
+    });
+    if (!group) {
+      throw new NotFoundError('Accountability group not found');
+    }
+
+    await this.ensureGroupHasAdmin(groupId).catch(() => {});
+
+    const actorMembership = await prisma.groupMember.findUnique({
+      where: { groupId_userId: { groupId, userId: actorUserId } },
+    });
+    if (!actorMembership || actorMembership.role !== 'LEADER') {
+      throw new ForbiddenError('Only the group admin can delete this group');
+    }
+
+    await prisma.accountabilityGroup.delete({
+      where: { id: groupId },
+    });
+
+    logger.info(`Admin ${actorUserId} deleted group "${group.name}" (${groupId})`);
+    return { deleted: true, id: groupId };
   }
 
   /**
@@ -826,29 +967,46 @@ export class GroupsService {
       }
     }
 
-    const created = await prisma.groupTask.create({
-      data: {
-        groupId,
-        title: input.title.trim(),
-        description: input.description?.trim() || null,
-        assignedToId: resolvedAssigneeId,
-        createdById: actorUserId,
-        dueDate: input.dueDate ? new Date(input.dueDate) : null,
-        status: 'PENDING',
-      },
-      include: {
-        assignedTo: {
-          select: { id: true, name: true, firstName: true, avatarUrl: true },
-        },
-        createdBy: {
-          select: { id: true, name: true, firstName: true, avatarUrl: true },
-        },
-      },
-    });
+    const rawTitles =
+      input.titles && input.titles.length > 0
+        ? input.titles.map((t) => t.trim()).filter((t) => t.length >= 2)
+        : input.title
+          ? [input.title.trim()]
+          : [];
 
-    const creatorName = created.createdBy.firstName || created.createdBy.name;
-    const assigneeName = created.assignedTo
-      ? created.assignedTo.firstName || created.assignedTo.name
+    if (rawTitles.length === 0) {
+      throw new BadRequestError('Provide at least one task title');
+    }
+
+    const dueDate = input.dueDate ? new Date(input.dueDate) : null;
+    const createdList = [];
+    for (const taskTitle of rawTitles) {
+      const created = await prisma.groupTask.create({
+        data: {
+          groupId,
+          title: taskTitle,
+          description: input.description?.trim() || null,
+          assignedToId: resolvedAssigneeId,
+          createdById: actorUserId,
+          dueDate,
+          status: 'PENDING',
+        },
+        include: {
+          assignedTo: {
+            select: { id: true, name: true, firstName: true, avatarUrl: true },
+          },
+          createdBy: {
+            select: { id: true, name: true, firstName: true, avatarUrl: true },
+          },
+        },
+      });
+      createdList.push(created);
+    }
+
+    const first = createdList[0];
+    const creatorName = first.createdBy.firstName || first.createdBy.name;
+    const assigneeName = first.assignedTo
+      ? first.assignedTo.firstName || first.assignedTo.name
       : null;
 
     await prisma.feedActivity.create({
@@ -856,9 +1014,14 @@ export class GroupsService {
         groupId,
         userId: actorUserId,
         type: 'PROGRESS_SHARED',
-        message: assigneeName
-          ? `${creatorName} assigned "${created.title}" to ${assigneeName}.`
-          : `${creatorName} added task: "${created.title}".`,
+        message:
+          createdList.length === 1
+            ? assigneeName
+              ? `${creatorName} assigned "${first.title}" to ${assigneeName}.`
+              : `${creatorName} added task: "${first.title}".`
+            : assigneeName
+              ? `${creatorName} assigned ${createdList.length} tasks to ${assigneeName}.`
+              : `${creatorName} added ${createdList.length} group tasks.`,
       },
     });
 
@@ -867,26 +1030,43 @@ export class GroupsService {
       data: { updatedAt: new Date() },
     });
 
-    // Push notification to the assignee so it lands right in their activities
-    if (created.assignedToId && created.assignedToId !== actorUserId) {
+    // Push a single clean notification to the assignee so all tasks appear in their activities
+    if (first.assignedToId && first.assignedToId !== actorUserId) {
       const devices = await prisma.device.findMany({
-        where: { userId: created.assignedToId },
+        where: { userId: first.assignedToId },
         select: { deviceToken: true },
       });
       const tokens = devices.map((d) => d.deviceToken);
       if (tokens.length > 0) {
+        const pushTitle =
+          createdList.length === 1
+            ? `New task in ${group.name}`
+            : `${createdList.length} new tasks in ${group.name}`;
+        const pushBody =
+          createdList.length === 1
+            ? `${creatorName} assigned you: "${first.title}"`
+            : `${creatorName} assigned you ${createdList.length} tasks: ${createdList
+                .slice(0, 3)
+                .map((c) => c.title)
+                .join(', ')}`;
         fcmService
-          .sendPushNotification(
-            tokens,
-            `New task in ${group.name}`,
-            `${creatorName} assigned you: "${created.title}"`,
-            { groupId, taskId: created.id, type: 'group_task_assigned', route: '/home' }
-          )
+          .sendPushNotification(tokens, pushTitle, pushBody, {
+            groupId,
+            taskId: first.id,
+            type: 'group_task_assigned',
+            route: '/home',
+          })
           .catch(() => {});
       }
     }
 
-    return this.serializeTask(created, group.name, actorUserId);
+    const serialized = createdList.map((c) =>
+      this.serializeTask(c, group.name, actorUserId)
+    );
+    return {
+      ...serialized[0],
+      tasks: serialized,
+    };
   }
 
   async updateGroupTaskStatus(

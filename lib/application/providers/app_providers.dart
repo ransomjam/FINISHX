@@ -458,6 +458,51 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     return bundle.group;
   }
 
+  Future<AccountabilityGroup> removeMember({
+    required String groupId,
+    required String memberUserId,
+  }) async {
+    final bundle = await _repo.removeMember(
+      groupId: groupId,
+      memberUserId: memberUserId,
+    );
+    if (state.group?.id == groupId) {
+      state = state.copyWith(
+        group: bundle.group,
+        feed: bundle.feed,
+        messages: bundle.messages,
+        tasks: bundle.tasks,
+      );
+    }
+    return bundle.group;
+  }
+
+  Future<void> deleteGroup(String groupId) async {
+    await _repo.deleteGroup(groupId);
+    final updatedDiscovered = state.discoveredGroups
+        .where((g) => g.id != groupId)
+        .toList();
+    final updatedMyTasks = state.myAssignedTasks
+        .where((t) => t.groupId != groupId)
+        .toList();
+    if (state.group?.id == groupId) {
+      state = state.copyWith(
+        clearGroup: true,
+        feed: const [],
+        messages: const [],
+        tasks: const [],
+        myAssignedTasks: updatedMyTasks,
+        discoveredGroups: updatedDiscovered,
+      );
+      await refreshMyGroup();
+    } else {
+      state = state.copyWith(
+        myAssignedTasks: updatedMyTasks,
+        discoveredGroups: updatedDiscovered,
+      );
+    }
+  }
+
   Future<AccountabilityGroup> createPublicGroup({
     required String name,
     String? description,
@@ -488,24 +533,25 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     return bundle.group;
   }
 
-  Future<GroupTask> createTask({
+  Future<List<GroupTask>> createTasks({
     required String groupId,
-    required String title,
+    required List<String> titles,
     String? assignedToUserId,
     String? assignedToIdentifier,
     DateTime? dueDate,
   }) async {
-    final created = await _repo.createTask(
+    final created = await _repo.createTasks(
       groupId: groupId,
-      title: title,
+      titles: titles,
       assignedToUserId: assignedToUserId,
       assignedToIdentifier: assignedToIdentifier,
       dueDate: dueDate,
     );
+    final assignedToMe = created.where((t) => t.isAssignedToMe).toList();
     state = state.copyWith(
-      tasks: state.group?.id == groupId ? [created, ...state.tasks] : state.tasks,
-      myAssignedTasks: created.isAssignedToMe
-          ? [created, ...state.myAssignedTasks]
+      tasks: state.group?.id == groupId ? [...created, ...state.tasks] : state.tasks,
+      myAssignedTasks: assignedToMe.isNotEmpty
+          ? [...assignedToMe, ...state.myAssignedTasks]
           : state.myAssignedTasks,
     );
     // Refresh group silently so any auto-added member or feed event syncs
@@ -925,6 +971,24 @@ class JourneyWorkspaceController
         );
 
     return session;
+  }
+
+  Future<Session> extendActiveSession({
+    required String sessionId,
+    required int addMinutes,
+  }) async {
+    final updated = await _repo.extendActiveSession(
+      sessionId: sessionId,
+      addMinutes: addMinutes,
+      now: _now(),
+    );
+    _syncDownstream();
+    return updated;
+  }
+
+  Future<void> discardIncompleteSession(String sessionId) async {
+    await _repo.discardIncompleteSession(sessionId: sessionId, now: _now());
+    _syncDownstream();
   }
 
   Future<Session> endSession(String sessionId) async {
