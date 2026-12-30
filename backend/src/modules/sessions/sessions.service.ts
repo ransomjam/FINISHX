@@ -100,19 +100,37 @@ export class SessionsService {
     }
 
     const now = new Date();
-    const existing = await prisma.session.findFirst({
+    const todayStart = new Date(now);
+    todayStart.setHours(0, 0, 0, 0);
+    const todayEnd = new Date(now);
+    todayEnd.setHours(23, 59, 59, 999);
+
+    const existingInProgress = await prisma.session.findFirst({
       where: {
         journeyId: activeJourney.id,
         userId,
-        status: { in: ['IN_PROGRESS', 'SCHEDULED'] },
+        status: 'IN_PROGRESS',
+      },
+    });
+    if (existingInProgress) {
+      return existingInProgress;
+    }
+
+    // Only consume a scheduled session if it is scheduled for TODAY — never eat future days!
+    const existingToday = await prisma.session.findFirst({
+      where: {
+        journeyId: activeJourney.id,
+        userId,
+        status: 'SCHEDULED',
+        scheduledDate: { gte: todayStart, lte: todayEnd },
       },
       orderBy: { scheduledDate: 'asc' },
     });
 
-    if (existing) {
+    if (existingToday) {
       return prisma.session.update({
-        where: { id: existing.id },
-        data: { status: 'IN_PROGRESS', startedAt: existing.startedAt ?? now },
+        where: { id: existingToday.id },
+        data: { status: 'IN_PROGRESS', startedAt: now },
       });
     }
 

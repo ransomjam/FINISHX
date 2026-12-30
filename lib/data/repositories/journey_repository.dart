@@ -360,22 +360,31 @@ class JourneyRepository {
 
     final syncStamp = _sync.stateForNewMutation();
     Session? target;
+    final today = DateTimeUtils.dateOnly(now);
 
     if (sessionId != null) {
       for (final s in sessions) {
-        if (s.id == sessionId) {
+        if (s.id == sessionId &&
+            s.status == SessionStatus.planned &&
+            DateTimeUtils.isSameDay(s.scheduledDate, today)) {
           target = s;
           break;
         }
       }
     } else {
-      target = _rules.findNextCommitmentSession(sessions, now);
+      final next = _rules.findNextCommitmentSession(sessions, now);
+      if (next != null &&
+          next.status == SessionStatus.planned &&
+          DateTimeUtils.isSameDay(next.scheduledDate, today)) {
+        target = next;
+      }
     }
 
     List<Session> updatedSessions;
     Session startedSession;
 
     if (target != null) {
+      // Today's scheduled session — mark it in-progress.
       startedSession = target.copyWith(
         status: SessionStatus.inProgress,
         startedAt: now,
@@ -385,15 +394,19 @@ class JourneyRepository {
           .map((s) => s.id == startedSession.id ? startedSession : s)
           .toList();
     } else {
-      final endHour = (now.hour + 1) % 24;
+      // Never consume a future day's scheduled session! Record a session for TODAY.
+      final totalEndMins = (now.hour * 60 + now.minute + 60).clamp(
+        0,
+        23 * 60 + 59,
+      );
       startedSession = Session(
         id: IdGenerator.next('ses'),
         journeyId: journey.id,
-        scheduledDate: DateTimeUtils.dateOnly(now),
+        scheduledDate: today,
         plannedStartHour: now.hour,
         plannedStartMinute: now.minute,
-        plannedEndHour: endHour,
-        plannedEndMinute: now.minute,
+        plannedEndHour: totalEndMins ~/ 60,
+        plannedEndMinute: totalEndMins % 60,
         status: SessionStatus.inProgress,
         syncState: syncStamp,
         startedAt: now,
