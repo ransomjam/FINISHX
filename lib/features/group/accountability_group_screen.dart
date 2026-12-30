@@ -157,6 +157,141 @@ class _AccountabilityGroupScreenState
     }
   }
 
+  bool _isAdminFor(AccountabilityGroup group) {
+    if (group.isCurrentUserAdmin) return true;
+    final humans = group.members.where((m) => !m.isAi).toList();
+    return humans.length == 1 && humans.first.isCurrentUser;
+  }
+
+  Future<void> _openAddMemberDialog(AccountabilityGroup group) async {
+    final inviteCtrl = TextEditingController();
+    bool isInviting = false;
+    String? errorMsg;
+
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: const Color(0xFF0E2621),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+            side: const BorderSide(color: FinishXColors.cardBorder),
+          ),
+          title: Text(
+            'Add to ${group.name}',
+            style: const TextStyle(
+              color: Colors.white,
+              fontWeight: FontWeight.w800,
+              fontSize: 17.5,
+            ),
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: inviteCtrl,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                style: const TextStyle(color: Colors.white, fontSize: 14),
+                decoration: InputDecoration(
+                  hintText: 'Email or username',
+                  hintStyle: const TextStyle(
+                    color: FinishXColors.textMuted,
+                    fontSize: 13.5,
+                  ),
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 11,
+                  ),
+                  filled: true,
+                  fillColor: const Color(0xFF071D19),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: const BorderSide(
+                      color: FinishXColors.cardBorder,
+                    ),
+                  ),
+                ),
+              ),
+              if (errorMsg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  errorMsg!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: Color(0xFFE08D82),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: isInviting ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: FinishXColors.kineticMint,
+                foregroundColor: const Color(0xFF061C19),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              onPressed: isInviting
+                  ? null
+                  : () async {
+                      final raw = inviteCtrl.text.trim();
+                      if (raw.length < 2) return;
+                      setDialogState(() {
+                        isInviting = true;
+                        errorMsg = null;
+                      });
+                      try {
+                        await ref
+                            .read(groupControllerProvider.notifier)
+                            .addMemberByIdentifier(
+                              groupId: group.id,
+                              identifier: raw,
+                            );
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setDialogState(() {
+                          isInviting = false;
+                          errorMsg = e
+                              .toString()
+                              .replaceFirst('Exception: ', '');
+                        });
+                      }
+                    },
+              child: isInviting
+                  ? const SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Color(0xFF061C19),
+                      ),
+                    )
+                  : const Text(
+                      'Add Member',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (added == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Member added to ${group.name}')),
+      );
+    }
+  }
+
   Future<void> _openGroupInfoSheet(AccountabilityGroup initialGroup) async {
     final inviteCtrl = TextEditingController();
     bool isInviting = false;
@@ -292,7 +427,7 @@ class _AccountabilityGroupScreenState
                           ),
                         ),
                       ],
-                      if (group.isCurrentUserAdmin) ...[
+                      if (_isAdminFor(group)) ...[
                         const SizedBox(height: 14),
                         // Admin: Add Member by email or username
                         Row(
@@ -440,7 +575,7 @@ class _AccountabilityGroupScreenState
                           itemBuilder: (_, index) {
                             final m = group.members[index];
                             final canRemove =
-                                group.isCurrentUserAdmin &&
+                                _isAdminFor(group) &&
                                 !m.isAi &&
                                 !m.isCurrentUser;
                             return ListTile(
@@ -611,7 +746,7 @@ class _AccountabilityGroupScreenState
                           },
                         ),
                       ),
-                      if (group.isCurrentUserAdmin) ...[
+                      if (_isAdminFor(group)) ...[
                         const SizedBox(height: 10),
                         SizedBox(
                           width: double.infinity,
@@ -1603,6 +1738,17 @@ class _AccountabilityGroupScreenState
                       ),
                     ),
                     if (_spaceIndex == 0 && group != null) ...[
+                      if (_isAdminFor(group))
+                        IconButton(
+                          tooltip: 'Add Member',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _openAddMemberDialog(group),
+                          icon: const Icon(
+                            Icons.person_add_alt_1_outlined,
+                            color: FinishXColors.kineticMint,
+                            size: 20,
+                          ),
+                        ),
                       Builder(
                         builder: (_) {
                           final pending = groupState.tasks

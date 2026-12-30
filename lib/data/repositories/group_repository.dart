@@ -774,9 +774,11 @@ class HybridCloudGroupRepository implements GroupRepository {
       );
     }
 
+    final humanMembers = members.where((m) => !m.isAi).toList();
     final isCurrentUserAdmin =
         (data['isCurrentUserAdmin'] as bool?) ??
-        members.any((m) => m.isCurrentUser && m.isAdmin);
+        members.any((m) => m.isCurrentUser && m.isAdmin) ||
+        (humanMembers.length == 1 && humanMembers.first.isCurrentUser);
 
     final recentFeed = (data['recentFeed'] as List<dynamic>? ?? const [])
         .whereType<Map<String, dynamic>>()

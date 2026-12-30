@@ -26,7 +26,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 1100));
       await tester.pumpAndSettle();
 
-      expect(find.text('You have something to finish.'), findsOneWidget);
+      expect(find.text('Finish what you start.'), findsOneWidget);
       expect(find.text('Start Your Journey'), findsOneWidget);
       expect(find.text('Sign In'), findsOneWidget);
     },

@@ -149,7 +149,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      // 1. Verify Sign-Up screen shows "Start with a Course (Optional)"
+      // 1. Verify Sign-Up screen stays clean (no courses on Auth page — courses appear after sign-up)
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -162,7 +162,7 @@ void main() {
       await tester.tap(find.text('Start Your Journey'));
       await tester.pumpAndSettle();
       expect(find.text('Create your account'), findsOneWidget);
-      expect(find.text('Start with a Course (Optional)'), findsOneWidget);
+      expect(find.text('Start with a Course (Optional)'), findsNothing);
 
       // 2. Sign in & create active journey to inspect Home Dashboard -> Courses Discovery
       await container

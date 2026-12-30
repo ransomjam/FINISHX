@@ -43,7 +43,7 @@ class WelcomeScreen extends StatelessWidget {
                       Column(
                         children: [
                           Text(
-                            'You have something to finish.',
+                            'Finish what you start.',
                             textAlign: TextAlign.center,
                             style: textTheme.displayLarge?.copyWith(
                               fontSize: 34,
@@ -56,7 +56,7 @@ class WelcomeScreen extends StatelessWidget {
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: Text(
-                              'Turn your ambitions into commitments. Build consistency. Finish what you start.',
+                              'Turn your ambitions into commitments. Build consistency. One journey, full focus.',
                               textAlign: TextAlign.center,
                               style: textTheme.bodyMedium?.copyWith(
                                 color: FinishXColors.textSecondary,
