@@ -89,7 +89,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     const FinishXLogo(
-                      symbolSize: 64,
+                      symbolSize: 82,
                       fontSize: 34,
                       showTagline: true,
                       onDarkBackground: true,

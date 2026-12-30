@@ -2776,22 +2776,19 @@ class _CoachAvatar extends StatelessWidget {
     return Container(
       width: radius * 2,
       height: radius * 2,
+      padding: EdgeInsets.all(radius * 0.28),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF1A4F43), Color(0xFF0E2F28)],
-        ),
+        color: const Color(0xFF09221C),
         border: Border.all(
           color: FinishXColors.kineticMint.withValues(alpha: 0.45),
           width: 1,
         ),
       ),
-      child: Icon(
-        Icons.auto_awesome_rounded,
-        size: radius * 0.95,
-        color: FinishXColors.kineticMint,
+      child: Image.asset(
+        'assets/images/finishx_logo.png',
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.high,
       ),
     );
   }

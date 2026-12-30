@@ -2,11 +2,10 @@ import 'package:flutter/material.dart';
 import '../theme/finishx_colors.dart';
 import '../theme/finishx_typography.dart';
 
-/// Custom FinishX Symbol & Wordmark.
+/// Official FinishX Symbol & Wordmark.
 ///
-/// The FX mark depicts an architectural 'X' formed from two distinct paths
-/// intersecting and converging towards a shared Kinetic Mint horizon point,
-/// symbolising different personal journeys leading to completion.
+/// Uses the official FinishX gradient emerald-to-mint arrow X mark
+/// (`assets/images/finishx_logo.png`) globally across the application.
 class FinishXLogo extends StatelessWidget {
   const FinishXLogo({
     super.key,
@@ -90,7 +89,7 @@ class FinishXLogo extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           symbol,
-          SizedBox(height: symbolSize * 0.32),
+          SizedBox(height: symbolSize * 0.24),
           wordmark,
         ],
       );
@@ -100,97 +99,61 @@ class FinishXLogo extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         symbol,
-        SizedBox(width: symbolSize * 0.32),
+        SizedBox(width: symbolSize * 0.26),
         wordmark,
       ],
     );
   }
 }
 
-/// Vector-drawn FX mark with two intersecting paths converging at a completion node.
+/// Official FinishX arrow-X emblem image.
 class FinishXSymbol extends StatelessWidget {
-  const FinishXSymbol({super.key, this.size = 36, this.inverted = false});
+  const FinishXSymbol({
+    super.key,
+    this.size = 36,
+    this.inverted = false,
+    this.showBadge = false,
+  });
+
+  static const String assetPath = 'assets/images/finishx_logo.png';
 
   final double size;
   final bool inverted;
+  final bool showBadge;
 
   @override
   Widget build(BuildContext context) {
+    final image = Image.asset(
+      assetPath,
+      width: showBadge ? size * 0.68 : size,
+      height: showBadge ? size * 0.68 : size,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.high,
+    );
+
+    if (!showBadge) {
+      return SizedBox(
+        width: size,
+        height: size,
+        child: Center(child: image),
+      );
+    }
+
     return Container(
       width: size,
       height: size,
       decoration: BoxDecoration(
         color: inverted
-            ? FinishXColors.deepSpruce.withValues(alpha: 0.65)
+            ? const Color(0xFF09221C)
             : FinishXColors.forestInk,
-        borderRadius: BorderRadius.circular(size * 0.28),
-        border: inverted
-            ? Border.all(
-                color: FinishXColors.kineticMint.withValues(alpha: 0.35),
-                width: 1.2,
-              )
-            : null,
+        borderRadius: BorderRadius.circular(size * 0.26),
+        border: Border.all(
+          color: FinishXColors.kineticMint.withValues(alpha: 0.35),
+          width: 1.1,
+        ),
       ),
-      child: CustomPaint(painter: _ConvergingPathsPainter()),
+      alignment: Alignment.center,
+      child: image,
     );
   }
-}
-
-class _ConvergingPathsPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final stroke = (w * 0.088).clamp(2.2, 5.5);
-
-    // Secondary journey path: starts top-left, sweeps down-right, then rises toward apex
-    final secondaryPaint = Paint()
-      ..color = FinishXColors.pureSurface.withValues(alpha: 0.88)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    // Primary commitment path: starts bottom-left, ascends decisively to the top-right apex
-    final primaryPaint = Paint()
-      ..color = FinishXColors.kineticMint
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke * 1.06
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    // Path A: Top-left to bottom-right, with an upward inflection converging toward right horizon
-    final pathA = Path()
-      ..moveTo(w * 0.24, h * 0.26)
-      ..cubicTo(w * 0.42, h * 0.38, w * 0.52, h * 0.64, w * 0.74, h * 0.73);
-
-    // Path B: Bottom-left ascending cleanly across Path A to the shared completion endpoint
-    final pathB = Path()
-      ..moveTo(w * 0.24, h * 0.74)
-      ..cubicTo(w * 0.44, h * 0.62, w * 0.54, h * 0.38, w * 0.75, h * 0.27);
-
-    // Subtle convergence bridge connecting lower-right arm toward the completion node
-    final convergencePaint = Paint()
-      ..color = FinishXColors.kineticMint.withValues(alpha: 0.42)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke * 0.65
-      ..strokeCap = StrokeCap.round;
-
-    final convergenceBridge = Path()
-      ..moveTo(w * 0.74, h * 0.73)
-      ..quadraticBezierTo(w * 0.80, h * 0.50, w * 0.75, h * 0.27);
-
-    canvas.drawPath(convergenceBridge, convergencePaint);
-    canvas.drawPath(pathA, secondaryPaint);
-    canvas.drawPath(pathB, primaryPaint);
-
-    // Completion endpoint node at top-right convergence
-    final nodePaint = Paint()
-      ..color = FinishXColors.kineticMint
-      ..style = PaintingStyle.fill;
-    canvas.drawCircle(Offset(w * 0.75, h * 0.27), stroke * 0.72, nodePaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
