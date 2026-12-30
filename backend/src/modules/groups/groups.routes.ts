@@ -3,10 +3,13 @@ import { groupsController } from './groups.controller';
 import { authenticate } from '../../middleware/authenticate';
 import { validateBody } from '../../middleware/validate';
 import {
+  addGroupMemberSchema,
   addReactionSchema,
   createGroupActivitySchema,
   createGroupSchema,
+  createGroupTaskSchema,
   sendGroupMessageSchema,
+  updateGroupTaskSchema,
 } from './groups.schema';
 
 export const groupsRouter = Router();
@@ -16,8 +19,26 @@ groupsRouter.use(authenticate);
 groupsRouter.post('/', validateBody(createGroupSchema), groupsController.createGroup);
 groupsRouter.get('/my', groupsController.getMyGroup);
 groupsRouter.get('/discover', groupsController.discover);
+groupsRouter.get('/tasks/my', groupsController.getMyAssignedTasks);
 groupsRouter.get('/:id', groupsController.getDetails);
 groupsRouter.post('/:id/join', groupsController.joinGroup);
+groupsRouter.post(
+  '/:id/members',
+  validateBody(addGroupMemberSchema),
+  groupsController.addMember
+);
+groupsRouter.get('/:id/tasks', groupsController.getTasks);
+groupsRouter.post(
+  '/:id/tasks',
+  validateBody(createGroupTaskSchema),
+  groupsController.createTask
+);
+groupsRouter.patch(
+  '/:id/tasks/:taskId',
+  validateBody(updateGroupTaskSchema),
+  groupsController.updateTaskStatus
+);
+groupsRouter.delete('/:id/tasks/:taskId', groupsController.deleteTask);
 groupsRouter.get('/:id/messages', groupsController.getMessages);
 groupsRouter.post(
   '/:id/messages',

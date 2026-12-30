@@ -24,6 +24,31 @@ export const createGroupSchema = z.object({
     .max(80, 'Group name is too long'),
   description: z.string().trim().max(300).optional(),
   category: journeyCategoryEnum.optional(),
+  memberIdentifiers: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+});
+
+export const addGroupMemberSchema = z.object({
+  identifier: z
+    .string()
+    .trim()
+    .min(2, 'Enter an email or username')
+    .max(120, 'Identifier is too long'),
+});
+
+export const createGroupTaskSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, 'Task title must be at least 2 characters')
+    .max(160, 'Task title is too long'),
+  description: z.string().trim().max(400).optional(),
+  assignedToUserId: z.string().trim().min(1).optional().nullable(),
+  assignedToIdentifier: z.string().trim().min(2).max(120).optional().nullable(),
+  dueDate: z.string().datetime().optional().nullable(),
+});
+
+export const updateGroupTaskSchema = z.object({
+  status: z.enum(['PENDING', 'COMPLETED']),
 });
 
 export const addReactionSchema = z.object({
@@ -45,6 +70,9 @@ export const createGroupActivitySchema = z.object({
 });
 
 export type CreateGroupInput = z.infer<typeof createGroupSchema>;
+export type AddGroupMemberInput = z.infer<typeof addGroupMemberSchema>;
+export type CreateGroupTaskInput = z.infer<typeof createGroupTaskSchema>;
+export type UpdateGroupTaskInput = z.infer<typeof updateGroupTaskSchema>;
 export type AddReactionInput = z.infer<typeof addReactionSchema>;
 export type SendGroupMessageInput = z.infer<typeof sendGroupMessageSchema>;
 export type CreateGroupActivityInput = z.infer<typeof createGroupActivitySchema>;

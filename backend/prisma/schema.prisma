@@ -124,6 +124,11 @@ enum SyncEventStatus {
   REJECTED
 }
 
+enum GroupTaskStatus {
+  PENDING
+  COMPLETED
+}
+
 model User {
   id                    String            @id @default(cuid())
   email                 String            @unique
@@ -150,6 +155,8 @@ model User {
   weeklyReflections     WeeklyReflection[]
   groupMemberships      GroupMember[]
   groupMessages         GroupMessage[]
+  assignedGroupTasks    GroupTask[]       @relation("GroupTaskAssignee")
+  createdGroupTasks     GroupTask[]       @relation("GroupTaskCreator")
   feedActivities        FeedActivity[]
   feedReactions         FeedReaction[]
   notifications         Notification[]
@@ -317,6 +324,7 @@ model AccountabilityGroup {
 
   members      GroupMember[]
   messages     GroupMessage[]
+  tasks        GroupTask[]
   feed         FeedActivity[]
   journeys     Journey[]
 
@@ -335,6 +343,27 @@ model GroupMessage {
 
   @@index([groupId, createdAt])
   @@index([userId])
+}
+
+model GroupTask {
+  id             String              @id @default(cuid())
+  groupId        String
+  group          AccountabilityGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  title          String
+  description    String?
+  assignedToId   String?
+  assignedTo     User?               @relation("GroupTaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  createdById    String
+  createdBy      User                @relation("GroupTaskCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  dueDate        DateTime?
+  status         GroupTaskStatus     @default(PENDING)
+  completedAt    DateTime?
+  lastRemindedAt DateTime?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@index([groupId, status])
+  @@index([assignedToId, status])
 }
 
 model GroupMember {

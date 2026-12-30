@@ -9,6 +9,7 @@ export const FINISHX_COACH_NAME = 'FinishX Coach';
 
 const MAX_COACH_MESSAGES_PER_GROUP_PER_DAY = 24;
 const PROACTIVE_QUIET_HOURS = 18;
+const TASK_REMINDER_COOLDOWN_HOURS = 20;
 const SESSION_CELEBRATION_COOLDOWN_HOURS = 6;
 const MAX_GROUPS_PER_CRON_TICK = 10;
 
@@ -18,17 +19,27 @@ interface ReactiveDecision {
   reason?: string;
 }
 
+interface GroupTaskSnapshot {
+  id: string;
+  title: string;
+  status: 'PENDING' | 'COMPLETED';
+  assigneeFirstName: string | null;
+  dueDate: Date | null;
+  createdAt: Date;
+  lastRemindedAt: Date | null;
+}
+
 interface GroupContextSnapshot {
   groupId: string;
   groupName: string;
   groupDescription: string | null;
+  hasRealDescription: boolean;
   category: string;
   humanMembers: Array<{
     id: string;
     firstName: string;
     name: string;
-    activeJourneyName?: string;
-    resourceName?: string | null;
+    groupJourneyName?: string;
     currentWeek?: number;
     completedSessions7d: number;
     missedSessions7d: number;
@@ -41,6 +52,8 @@ interface GroupContextSnapshot {
     currentWeekMilestone: string;
     currentWeekTopics: string;
   };
+  pendingTasks: GroupTaskSnapshot[];
+  completedTasksCount: number;
   recentMessages: Array<{
     id: string;
     senderFirstName: string;
@@ -55,13 +68,23 @@ const SYSTEM_PERSONA = `You are "FinishX Coach", an autonomous, warm, curious ac
 Your style and rules:
 - Sound like a real, thoughtful, encouraging teammate — NOT a corporate bot or lecturer.
 - Keep messages SHORT and natural for WhatsApp chat: 1 to 3 concise sentences max (under 280 characters whenever possible).
-- NEVER use bullet lists, headers, or long essays.
+- NEVER use bullet lists, markdown headers, or long essays.
 - NEVER say "As an AI", "I am an AI", or use the word "prompt".
-- Ask curious, grounded, real-life questions connected to what the group is learning, building, or practicing.
-- When someone asks a question, answer clearly and practically. If there are other human members in the group, occasionally tag another member by first name to invite their take too (e.g., "What do you think, Sarah?").
-- When someone shares a win or finishes a session, celebrate genuinely and ask a sharp, curious follow-up.
-- When someone struggles or misses a day, be zero-shame, empathetic, and help them pick one tiny next step.
-- Never invent fake members, fake statistics, or fake URLs. Use only the real group, member, and course details provided.`;
+- CRITICAL GOAL ISOLATION: Stay 100% focused ONLY on THIS group's name, description, assigned tasks, and chat messages. NEVER confuse this group with any other course, subject, or goal that isn't explicitly in this group's context.
+- If a group has no description and no one has explained what the group is about yet, simply ask warmly what the group is about rather than guessing.
+- Track the group's assigned tasks closely: when following up or reminding members, mention specific remaining tasks and who owns them warmly and concisely.
+- When someone asks a question, answer clearly and practically. If there are other human members in the group, occasionally tag another member by first name to invite their take too.
+- When someone shares a win or finishes a task/session, celebrate genuinely and ask a sharp, curious follow-up (or note what's left).
+- Never invent fake members, fake tasks, or fake URLs.`;
+
+function isGenericPlaceholderDescription(desc?: string | null): boolean {
+  if (!desc || desc.trim().length < 4) return true;
+  const lower = desc.trim().toLowerCase();
+  return (
+    /^public .+ accountability group\.?$/.test(lower) ||
+    /^active .+ accountability circle/.test(lower)
+  );
+}
 
 class AiCoachService {
   private cachedCoachId: string | null = null;
@@ -129,8 +152,59 @@ class AiCoachService {
   }
 
   /**
-   * Called right after a group is created or a user joins a quiet/brand-new group.
-   * Posts a natural welcome + curious opening question if the chat is empty.
+   * Called immediately when a user creates a brand-new group.
+   * - If the creator provided a description: reads from the description and starts
+   *   a focused welcome strictly about that group's goal.
+   * - If NO description was provided: warmly asks the creator what the group is about
+   *   so FinishX Coach never guesses or confuses group goals.
+   */
+  async onGroupCreated(groupId: string, creatorFirstName?: string): Promise<void> {
+    try {
+      await this.ensureCoachInGroup(groupId);
+
+      const existingCount = await prisma.groupMessage.count({ where: { groupId } });
+      if (existingCount > 0) return;
+
+      const ctx = await this.buildGroupContext(groupId);
+      if (!ctx || ctx.humanMembers.length === 0) return;
+
+      const who = creatorFirstName ? `${creatorFirstName}` : 'there';
+
+      // Fast, crystal-clear fallback if Gemini key isn't set yet or fails
+      let reply: string | null = null;
+
+      if (geminiService.isConfigured()) {
+        const taskInstruction = ctx.hasRealDescription
+          ? `${who} just created this brand-new group "${ctx.groupName}" with the description: "${ctx.groupDescription}". Welcome them briefly (1-2 sentences) acknowledging ONLY the goal from that description, and ask one sharp, curious opening question about their first milestone or task. Do NOT mention any unrelated topics. Return plain text only.`
+          : `${who} just created a brand-new group called "${ctx.groupName}" and did NOT add a description yet. Welcome ${who} warmly in 1-2 short sentences and ask what this group is all about and what goal or tasks they want to track together. Do NOT guess or assume a course/topic. Return plain text only.`;
+
+        reply = await geminiService.generateText({
+          systemInstruction: SYSTEM_PERSONA,
+          prompt: this.formatContextPrompt(ctx, taskInstruction),
+          temperature: 0.72,
+          maxOutputTokens: 160,
+        });
+      }
+
+      if (!reply) {
+        reply = ctx.hasRealDescription
+          ? `Welcome to ${ctx.groupName}, ${who}! Love the focus on "${ctx.groupDescription}" — what's the very first milestone you want to tackle here?`
+          : `Hey ${who}, welcome to ${ctx.groupName}! What's this group all about and what goal or tasks are we tracking together?`;
+      }
+
+      const recheck = await prisma.groupMessage.count({ where: { groupId } });
+      if (recheck > 0) return;
+
+      await this.postCoachMessage(groupId, ctx.groupName, reply);
+    } catch (error) {
+      logger.warn(`FinishX Coach onGroupCreated error for group ${groupId}:`, error);
+    }
+  }
+
+  /**
+   * Called for auto-assigned groups or existing empty groups.
+   * Respects the exact same goal-isolation rule: reads description/course if present,
+   * otherwise asks what the group is about.
    */
   async onGroupReady(groupId: string, newMemberFirstName?: string): Promise<void> {
     try {
@@ -143,23 +217,28 @@ class AiCoachService {
       const ctx = await this.buildGroupContext(groupId);
       if (!ctx || ctx.humanMembers.length === 0) return;
 
-      const prompt = this.formatContextPrompt(
-        ctx,
-        `This group just opened and has 0 messages yet.${
-          newMemberFirstName ? ` ${newMemberFirstName} just joined.` : ''
-        } Write a warm, brief 2-sentence welcome that sparks conversation with one curious, practical real-life question tied to this group's course or activity. Return plain text only.`
-      );
+      const hasKnownGoal =
+        ctx.hasRealDescription ||
+        Boolean(ctx.matchedCourse) ||
+        ctx.humanMembers.some((m) => Boolean(m.groupJourneyName));
+
+      const taskInstruction = hasKnownGoal
+        ? `This group just opened and has 0 messages yet.${
+            newMemberFirstName ? ` ${newMemberFirstName} just joined.` : ''
+          } Write a warm 1-2 sentence welcome strictly about THIS group's goal/course, and ask one curious real-life question to kick things off. Return plain text only.`
+        : `This group "${ctx.groupName}" has 0 messages and no description yet.${
+            newMemberFirstName ? ` ${newMemberFirstName} is here.` : ''
+          } Write a friendly 1-2 sentence message asking what this group is about and what goal they want to work on together. Do NOT guess unrelated topics. Return plain text only.`;
 
       const reply = await geminiService.generateText({
         systemInstruction: SYSTEM_PERSONA,
-        prompt,
-        temperature: 0.8,
-        maxOutputTokens: 180,
+        prompt: this.formatContextPrompt(ctx, taskInstruction),
+        temperature: 0.75,
+        maxOutputTokens: 170,
       });
 
       if (!reply) return;
 
-      // Double-check nobody posted while Gemini was generating
       const recheck = await prisma.groupMessage.count({ where: { groupId } });
       if (recheck > 0) return;
 
@@ -171,8 +250,6 @@ class AiCoachService {
 
   /**
    * Reactive autonomous handler: fires asynchronously right after a human sends a message.
-   * Decides whether FinishX Coach should reply (e.g., answering a question, following up on
-   * a win/struggle, or tagging another member to chime in) without spamming active human chats.
    */
   async handleIncomingGroupMessage(
     groupId: string,
@@ -216,8 +293,6 @@ class AiCoachService {
           trimmed
         );
 
-      // Human-first scaling: if 2+ other humans chatted in the last 15 minutes and it's
-      // neither a question nor directed at Coach, let humans own the conversation.
       const fifteenMinAgo = Date.now() - 15 * 60 * 1000;
       const recentDistinctHumans = new Set(
         ctx.recentMessages
@@ -237,8 +312,9 @@ class AiCoachService {
 
       const taskInstruction = [
         `A member named ${sender?.firstName || 'a teammate'} just sent the latest message in the chat: "${trimmed}".`,
+        `Stay strictly aligned with THIS group's goal, chat history, and open tasks.`,
         isSoloGroup
-          ? 'This member is currently the only human in this group, so be a supportive, responsive partner (only skip truly empty one-word acks like "ok" or "👍").'
+          ? 'This member is currently the only human in this group, so be a supportive, responsive partner (only skip truly empty one-word acks like "ok" or "👍"). If they just explained what this group is about, acknowledge their goal warmly and suggest/ask about their first concrete step or task.'
           : `Other human members in this group: ${otherHumans.join(', ') || 'none'}. If the message is a question, give a clear helpful answer AND optionally ask one of the other members by first name for their take. If humans are already chatting casually and no coach input is needed, set shouldReply=false.`,
         `Respond ONLY with valid JSON: {"shouldReply": boolean, "reply": string | null, "reason": string}.`,
       ].join('\n');
@@ -254,8 +330,7 @@ class AiCoachService {
         return;
       }
 
-      // Natural brief typing pause so it feels human in real time
-      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await new Promise((resolve) => setTimeout(resolve, 2200));
 
       await this.postCoachMessage(groupId, ctx.groupName, decision.reply.trim());
     } catch (error) {
@@ -264,8 +339,67 @@ class AiCoachService {
   }
 
   /**
-   * Celebrates a completed focus session in the group chat (throttled per group)
-   * and asks a quick curious question about what the member learned or built.
+   * Called when a member completes an assigned group task.
+   * Celebrates the completion and clearly tracks/reminds what tasks are still left!
+   */
+  async onGroupTaskCompleted(
+    groupId: string,
+    userId: string,
+    completedTaskTitle: string
+  ): Promise<void> {
+    try {
+      const coach = await this.ensureCoachUser();
+      if (userId === coach.id) return;
+      await this.ensureCoachInGroup(groupId);
+
+      const ctx = await this.buildGroupContext(groupId);
+      if (!ctx) return;
+
+      const member = ctx.humanMembers.find((m) => m.id === userId);
+      const firstName = member?.firstName || 'teammate';
+      const remaining = ctx.pendingTasks;
+
+      let reply: string | null = null;
+      if (geminiService.isConfigured()) {
+        const remainingSummary =
+          remaining.length === 0
+            ? 'All group tasks are now complete!'
+            : `${remaining.length} task(s) left: ${remaining
+                .slice(0, 4)
+                .map((t) =>
+                  t.assigneeFirstName
+                    ? `"${t.title}" (${t.assigneeFirstName})`
+                    : `"${t.title}"`
+                )
+                .join(', ')}.`;
+
+        const instruction = `${firstName} just completed the group task "${completedTaskTitle}". ${remainingSummary} Write a crisp, warm 1-2 sentence reply celebrating ${firstName} and briefly noting what's left (or celebrating clearing the board if 0 left). Return plain text only.`;
+
+        reply = await geminiService.generateText({
+          systemInstruction: SYSTEM_PERSONA,
+          prompt: this.formatContextPrompt(ctx, instruction),
+          temperature: 0.78,
+          maxOutputTokens: 160,
+        });
+      }
+
+      if (!reply) {
+        reply =
+          remaining.length === 0
+            ? `Awesome work finishing "${completedTaskTitle}", ${firstName}! That clears every task in ${ctx.groupName} — ready for the next milestone?`
+            : `Nice work completing "${completedTaskTitle}", ${firstName}! Just ${remaining.length} ${
+                remaining.length === 1 ? 'task' : 'tasks'
+              } left to wrap up in ${ctx.groupName}.`;
+      }
+
+      await this.postCoachMessage(groupId, ctx.groupName, reply);
+    } catch (error) {
+      logger.warn(`FinishX Coach onGroupTaskCompleted error in group ${groupId}:`, error);
+    }
+  }
+
+  /**
+   * Celebrates a completed focus session ONLY inside the group explicitly linked to that journey.
    */
   async onSessionCompleted(
     groupId: string,
@@ -280,7 +414,6 @@ class AiCoachService {
       if (userId === coach.id) return;
       await this.ensureCoachInGroup(groupId);
 
-      // Cooldown so multiple back-to-back sessions don't spam the chat
       const cooldownSince = new Date(
         Date.now() - SESSION_CELEBRATION_COOLDOWN_HOURS * 60 * 60 * 1000
       );
@@ -302,7 +435,7 @@ class AiCoachService {
 
       const prompt = this.formatContextPrompt(
         ctx,
-        `${firstName} just finished a ${durationMinutes}-minute focus session on "${journeyName}". Write a short, warm 1-2 sentence message in the group congratulating ${firstName} by name and asking one curious, practical question about what clicked or what they tackled today. Return plain text only.`
+        `${firstName} just finished a ${durationMinutes}-minute focus session on "${journeyName}" in this group. Write a short, warm 1-2 sentence message congratulating ${firstName} by name and asking one curious, practical question about what clicked or what they tackled today. Return plain text only.`
       );
 
       const reply = await geminiService.generateText({
@@ -323,9 +456,10 @@ class AiCoachService {
   /**
    * Scheduled autonomous job (runs from Render Cron Job `runner.ts`).
    * Scans active groups to:
-   *  1. Answer any unanswered human question older than 15 minutes.
-   *  2. Kick off brand-new quiet groups with a tailored opening question.
-   *  3. Follow up on tasks, course weeks, and spark real-life discussions in quiet groups (>18h).
+   *  1. Follow up and remind members about pending/due group tasks and what's left.
+   *  2. Answer any unanswered human question older than 15 minutes.
+   *  3. Kick off brand-new quiet groups (asking what the group is about if no description).
+   *  4. Spark real-life discussions in quiet groups (>18h) strictly aligned to THIS group's goal.
    */
   async runAutonomousGroupCheckIns(): Promise<number> {
     if (!geminiService.isConfigured()) {
@@ -349,6 +483,11 @@ class AiCoachService {
             user: { select: { id: true, isAi: true, firstName: true } },
           },
         },
+        tasks: {
+          where: { status: 'PENDING' },
+          orderBy: [{ dueDate: 'asc' }, { createdAt: 'asc' }],
+          take: 10,
+        },
       },
       orderBy: { updatedAt: 'desc' },
       take: 40,
@@ -357,6 +496,7 @@ class AiCoachService {
     let messagesPosted = 0;
     const now = Date.now();
     const quietThresholdMs = PROACTIVE_QUIET_HOURS * 60 * 60 * 1000;
+    const taskReminderCooldownMs = TASK_REMINDER_COOLDOWN_HOURS * 60 * 60 * 1000;
     const unansweredMinAgeMs = 15 * 60 * 1000;
     const since24h = new Date(now - 24 * 60 * 60 * 1000);
 
@@ -368,7 +508,6 @@ class AiCoachService {
 
       await this.ensureCoachInGroup(group.id);
 
-      // Daily cap check
       const coachCount24h = await prisma.groupMessage.count({
         where: { groupId: group.id, userId: coach.id, createdAt: { gte: since24h } },
       });
@@ -377,20 +516,32 @@ class AiCoachService {
       const latest = group.messages[0];
       const secondLatest = group.messages[1];
 
-      // Anti-spam rule: never send a 3rd message in a row if nobody replied to the last 2 Coach messages
-      if (
-        latest &&
-        latest.user.isAi &&
-        secondLatest &&
-        secondLatest.user.isAi
-      ) {
+      // Anti-spam: never send a 3rd message in a row if nobody replied to the last 2 Coach messages
+      if (latest && latest.user.isAi && secondLatest && secondLatest.user.isAi) {
         continue;
       }
 
-      let triggerReason: 'brand_new' | 'unanswered_question' | 'quiet_spark' | null = null;
+      // Check for pending tasks needing a follow-up / reminder
+      const tasksNeedingReminder = group.tasks.filter((t) => {
+        const neverReminded = !t.lastRemindedAt;
+        const cooledDown =
+          neverReminded || now - t.lastRemindedAt!.getTime() >= taskReminderCooldownMs;
+        if (!cooledDown) return false;
+
+        const isDueSoonOrOverdue =
+          t.dueDate != null && t.dueDate.getTime() - now <= 24 * 60 * 60 * 1000;
+        const isOldEnough = now - t.createdAt.getTime() >= 12 * 60 * 60 * 1000;
+        return isDueSoonOrOverdue || isOldEnough;
+      });
+
+      let triggerReason:
+        | 'brand_new'
+        | 'unanswered_question'
+        | 'task_reminder'
+        | 'quiet_spark'
+        | null = null;
 
       if (!latest) {
-        // Brand-new group with no messages yet
         if (now - group.createdAt.getTime() >= 2 * 60 * 1000) {
           triggerReason = 'brand_new';
         }
@@ -400,10 +551,13 @@ class AiCoachService {
         now - latest.createdAt.getTime() >= unansweredMinAgeMs &&
         now - latest.createdAt.getTime() <= 12 * 60 * 60 * 1000
       ) {
-        // A human asked a question and nobody replied for 15+ minutes
         triggerReason = 'unanswered_question';
+      } else if (
+        tasksNeedingReminder.length > 0 &&
+        (!latest || now - latest.createdAt.getTime() >= 6 * 60 * 60 * 1000)
+      ) {
+        triggerReason = 'task_reminder';
       } else if (now - latest.createdAt.getTime() >= quietThresholdMs) {
-        // Group has been quiet for 18+ hours — spark a fresh conversation or task follow-up
         triggerReason = 'quiet_spark';
       }
 
@@ -414,8 +568,13 @@ class AiCoachService {
 
       let instruction = '';
       if (triggerReason === 'brand_new') {
-        instruction =
-          'This group has no messages yet. Write a warm 2-sentence welcome and ask one curious, real-life question tied to the group topic or course week to get everyone talking. Return plain text only.';
+        const hasKnownGoal =
+          ctx.hasRealDescription ||
+          Boolean(ctx.matchedCourse) ||
+          ctx.humanMembers.some((m) => Boolean(m.groupJourneyName));
+        instruction = hasKnownGoal
+          ? 'This group has no messages yet. Write a warm 1-2 sentence welcome strictly about THIS group’s goal and ask one curious real-life question to kick things off. Return plain text only.'
+          : `This group "${ctx.groupName}" has no messages and no description yet. Write a friendly 1-2 sentence message asking what this group is about and what goal or tasks they want to track together. Do NOT guess unrelated topics. Return plain text only.`;
       } else if (triggerReason === 'unanswered_question') {
         const asker = latest!.user.firstName;
         const otherNames = ctx.humanMembers
@@ -423,45 +582,65 @@ class AiCoachService {
           .map((m) => m.firstName);
         instruction = `${asker} asked "${latest!.content}" earlier and nobody has replied yet. Answer ${asker}'s question clearly and concisely (2-3 sentences)${
           otherNames.length > 0
-            ? `, and optionally invite ${otherNames[0]} to share their experience too`
+            ? `, and optionally invite ${otherNames[0]} to share their take too`
             : ''
         }. Return plain text only.`;
+      } else if (triggerReason === 'task_reminder') {
+        const taskList = ctx.pendingTasks
+          .slice(0, 4)
+          .map((t) => {
+            const owner = t.assigneeFirstName ? ` (${t.assigneeFirstName})` : '';
+            const due = t.dueDate
+              ? t.dueDate.getTime() < now
+                ? ' [overdue]'
+                : ` [due ${t.dueDate.toISOString().slice(0, 10)}]`
+              : '';
+            return `"${t.title}"${owner}${due}`;
+          })
+          .join(', ');
+        instruction = `Follow up warmly on the remaining open tasks in this group (${ctx.pendingTasks.length} left: ${taskList}). Remind the assigned member(s) by first name what's still left and ask a quick encouraging question on how it's going. Keep it to 1-2 short, friendly sentences. Return plain text only.`;
       } else {
-        // Pick a fresh angle: task follow-up, curious course question, or motivation
         const hasMissed = ctx.humanMembers.some((m) => m.missedSessions7d > 0);
         const hasUpdates = ctx.humanMembers.some((m) => m.recentUpdates.length > 0);
-        if (hasUpdates && Math.random() < 0.4) {
+        if (ctx.pendingTasks.length > 0) {
           instruction =
-            'The group has been quiet for a while. Follow up curiously on one of the members’ recent updates or active tasks, asking how it went or what they are tackling next. Keep it to 1-2 warm sentences. Return plain text only.';
+            'The group has been quiet. Check in warmly on the pending tasks left in this group and ask which one someone plans to knock out next. 1-2 sentences, plain text only.';
+        } else if (hasUpdates && Math.random() < 0.4) {
+          instruction =
+            'The group has been quiet for a while. Follow up curiously on one of the members’ recent updates strictly within this group’s goal. 1-2 warm sentences, plain text only.';
         } else if (hasMissed && Math.random() < 0.35) {
           instruction =
-            'The group has been quiet and some members have had a busy week. Send a warm, zero-shame check-in motivating everyone to show up for just one small session this week, and ask what tiny milestone they want to knock out next. 1-2 sentences, plain text only.';
+            'The group has been quiet and some members have had a busy week. Send a warm, zero-shame check-in motivating everyone to show up for one small step toward this group’s goal. 1-2 sentences, plain text only.';
         } else {
           instruction =
-            'The group has been quiet for a while. Spark a fun, genuinely curious real-life question connected to this group’s course topics, weekly milestone, or activity (avoid repeating anything already asked in recent messages). 1-2 sentences, plain text only.';
+            'The group has been quiet for a while. Spark a fun, genuinely curious real-life question strictly connected to THIS group’s goal, description, or chat topic (never mention unrelated topics, and avoid repeating recent messages). 1-2 sentences, plain text only.';
         }
       }
 
       const generated = await geminiService.generateText({
         systemInstruction: SYSTEM_PERSONA,
         prompt: this.formatContextPrompt(ctx, instruction),
-        temperature: 0.82,
+        temperature: 0.78,
         maxOutputTokens: 200,
       });
 
       if (!generated) continue;
 
       await this.postCoachMessage(group.id, ctx.groupName, generated);
+
+      if (triggerReason === 'task_reminder' && tasksNeedingReminder.length > 0) {
+        await prisma.groupTask.updateMany({
+          where: { id: { in: tasksNeedingReminder.map((t) => t.id) } },
+          data: { lastRemindedAt: new Date() },
+        });
+      }
+
       messagesPosted++;
     }
 
     return messagesPosted;
   }
 
-  /**
-   * Saves a FinishX Coach message to PostgreSQL and sends FCM push notifications
-   * to all human members of the group.
-   */
   private async postCoachMessage(
     groupId: string,
     groupName: string,
@@ -490,7 +669,6 @@ class AiCoachService {
       data: { updatedAt: new Date() },
     });
 
-    // Push real OS notification to human members in the group
     const members = await prisma.groupMember.findMany({
       where: {
         groupId,
@@ -551,6 +729,15 @@ class AiCoachService {
             },
           },
         },
+        tasks: {
+          orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
+          take: 30,
+          include: {
+            assignedTo: {
+              select: { firstName: true, name: true },
+            },
+          },
+        },
       },
     });
 
@@ -563,40 +750,63 @@ class AiCoachService {
     const humanIds = humanUsers.map((u) => u.id);
     const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const [journeys, recentSessions, recentUpdates] = await Promise.all([
+    // STRICT GOAL ISOLATION: Only fetch journeys explicitly linked to THIS groupId!
+    const groupJourneys =
       humanIds.length > 0
-        ? prisma.journey.findMany({
+        ? await prisma.journey.findMany({
             where: {
+              groupId,
               userId: { in: humanIds },
               status: { in: ['ACTIVE', 'PAUSED', 'SCHEDULED'] },
             },
             orderBy: { updatedAt: 'desc' },
           })
-        : Promise.resolve([]),
-      humanIds.length > 0
+        : [];
+
+    const groupJourneyIds = groupJourneys.map((j) => j.id);
+
+    const [recentSessions, recentUpdates] = await Promise.all([
+      groupJourneyIds.length > 0
         ? prisma.session.findMany({
             where: {
-              userId: { in: humanIds },
+              journeyId: { in: groupJourneyIds },
               scheduledDate: { gte: sevenDaysAgo },
               status: { in: ['COMPLETED', 'MISSED'] },
             },
             select: { userId: true, status: true },
           })
         : Promise.resolve([]),
-      humanIds.length > 0
+      groupJourneyIds.length > 0
         ? prisma.journeyUpdate.findMany({
-            where: { userId: { in: humanIds } },
+            where: { journeyId: { in: groupJourneyIds } },
             orderBy: { createdAt: 'desc' },
-            take: 10,
+            take: 8,
             select: { userId: true, title: true, content: true },
           })
         : Promise.resolve([]),
     ]);
 
+    const hasRealDescription = !isGenericPlaceholderDescription(group.description);
     let matchedCourse: GroupContextSnapshot['matchedCourse'];
 
+    // Match FinishX course ONLY against this group's own name/description first
+    const byGroup = this.matchCourse(
+      group.name,
+      hasRealDescription ? group.description : null,
+      null
+    );
+    if (byGroup && byGroup.weeks.length > 0) {
+      matchedCourse = {
+        title: byGroup.title,
+        provider: byGroup.provider,
+        currentWeekNumber: 1,
+        currentWeekMilestone: byGroup.weeks[0].milestone,
+        currentWeekTopics: byGroup.weeks[0].topics,
+      };
+    }
+
     const humanMembers = humanUsers.map((u) => {
-      const journey = journeys.find((j) => j.userId === u.id);
+      const journey = groupJourneys.find((j) => j.userId === u.id);
       const userSessions = recentSessions.filter((s) => s.userId === u.id);
       const completedSessions7d = userSessions.filter((s) => s.status === 'COMPLETED').length;
       const missedSessions7d = userSessions.filter((s) => s.status === 'MISSED').length;
@@ -614,7 +824,7 @@ class AiCoachService {
         currentWeek = Math.floor(elapsedDays / 7) + 1;
 
         if (!matchedCourse) {
-          const found = this.matchCourse(journey.name, journey.resourceName, group.name);
+          const found = this.matchCourse(journey.name, journey.resourceName, null);
           if (found && found.weeks.length > 0) {
             const clampedWeek = Math.min(Math.max(1, currentWeek), found.weeks.length);
             const weekObj = found.weeks[clampedWeek - 1];
@@ -633,8 +843,7 @@ class AiCoachService {
         id: u.id,
         firstName: u.firstName || u.name.split(' ')[0] || 'Member',
         name: u.name,
-        activeJourneyName: journey?.name,
-        resourceName: journey?.resourceName,
+        groupJourneyName: journey?.name,
         currentWeek,
         completedSessions7d,
         missedSessions7d,
@@ -642,27 +851,30 @@ class AiCoachService {
       };
     });
 
-    // Also try matching by group name alone if no member matched yet
-    if (!matchedCourse) {
-      const byGroup = this.matchCourse(group.name, group.description, null);
-      if (byGroup && byGroup.weeks.length > 0) {
-        matchedCourse = {
-          title: byGroup.title,
-          provider: byGroup.provider,
-          currentWeekNumber: 1,
-          currentWeekMilestone: byGroup.weeks[0].milestone,
-          currentWeekTopics: byGroup.weeks[0].topics,
-        };
-      }
-    }
+    const pendingTasks: GroupTaskSnapshot[] = group.tasks
+      .filter((t) => t.status === 'PENDING')
+      .map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: 'PENDING',
+        assigneeFirstName: t.assignedTo?.firstName || t.assignedTo?.name || null,
+        dueDate: t.dueDate,
+        createdAt: t.createdAt,
+        lastRemindedAt: t.lastRemindedAt,
+      }));
+
+    const completedTasksCount = group.tasks.filter((t) => t.status === 'COMPLETED').length;
 
     return {
       groupId: group.id,
       groupName: group.name,
-      groupDescription: group.description,
+      groupDescription: hasRealDescription ? group.description : null,
+      hasRealDescription,
       category: group.category,
       humanMembers,
       matchedCourse,
+      pendingTasks,
+      completedTasksCount,
       recentMessages: group.messages
         .slice()
         .reverse()
@@ -682,7 +894,7 @@ class AiCoachService {
     tertiary?: string | null
   ): CourseContextInfo | undefined {
     const candidates = [primary, secondary, tertiary]
-      .filter((s): s is string => Boolean(s && s.trim().length >= 4))
+      .filter((s): s is string => Boolean(s && s.trim().length >= 5))
       .map((s) => s.trim().toLowerCase());
 
     for (const needle of candidates) {
@@ -693,55 +905,52 @@ class AiCoachService {
       if (exact) return exact;
     }
 
-    // Fallback: overlap on meaningful keywords (>= 2 hits)
-    const combined = candidates.join(' ');
-    if (combined.length < 4) return undefined;
-    const words = combined
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((w) => w.length >= 4);
-    if (words.length < 2) return undefined;
-
-    let best: CourseContextInfo | undefined;
-    let bestScore = 0;
-    for (const course of COURSE_CONTEXT_LIST) {
-      const hay = `${course.title} ${course.provider}`.toLowerCase();
-      const score = words.filter((w) => hay.includes(w)).length;
-      if (score >= 2 && score > bestScore) {
-        bestScore = score;
-        best = course;
-      }
-    }
-    return best;
+    return undefined;
   }
 
   private formatContextPrompt(ctx: GroupContextSnapshot, taskInstruction: string): string {
     const lines: string[] = [
-      `GROUP: "${ctx.groupName}" (Category: ${ctx.category})`,
+      `THIS GROUP'S NAME: "${ctx.groupName}"`,
+      ctx.hasRealDescription
+        ? `THIS GROUP'S DESCRIPTION (SOURCE OF TRUTH): ${ctx.groupDescription}`
+        : `THIS GROUP'S DESCRIPTION: (none provided yet — do NOT guess or invent a topic; rely only on chat messages or ask what the group is about)`,
     ];
-    if (ctx.groupDescription) {
-      lines.push(`DESCRIPTION: ${ctx.groupDescription}`);
-    }
+
     if (ctx.matchedCourse) {
       lines.push(
-        `COURSE MATERIAL: "${ctx.matchedCourse.title}" (${ctx.matchedCourse.provider})`,
+        `LINKED COURSE MATERIAL: "${ctx.matchedCourse.title}" (${ctx.matchedCourse.provider})`,
         `CURRENT COURSE WEEK ${ctx.matchedCourse.currentWeekNumber} MILESTONE: ${ctx.matchedCourse.currentWeekMilestone}`,
         `TOPICS COVERED THIS WEEK: ${ctx.matchedCourse.currentWeekTopics}`
       );
     }
 
-    lines.push('HUMAN MEMBERS:');
+    lines.push('GROUP MEMBERS:');
     for (const m of ctx.humanMembers) {
       const parts = [
         `- ${m.firstName}`,
-        m.activeJourneyName ? `working on "${m.activeJourneyName}" (Week ${m.currentWeek ?? 1})` : null,
-        `7d sessions: ${m.completedSessions7d} completed, ${m.missedSessions7d} missed`,
+        m.groupJourneyName ? `journey in this group: "${m.groupJourneyName}" (Week ${m.currentWeek ?? 1})` : null,
+        m.completedSessions7d > 0 || m.missedSessions7d > 0
+          ? `7d sessions: ${m.completedSessions7d} completed, ${m.missedSessions7d} missed`
+          : null,
         m.recentUpdates.length > 0 ? `recent updates: ${m.recentUpdates.join(' | ')}` : null,
       ].filter(Boolean);
       lines.push(parts.join(' · '));
     }
 
-    lines.push('RECENT CHAT MESSAGES (oldest to newest):');
+    lines.push(
+      `GROUP TASKS (${ctx.pendingTasks.length} pending, ${ctx.completedTasksCount} completed):`
+    );
+    if (ctx.pendingTasks.length === 0) {
+      lines.push('(no pending tasks)');
+    } else {
+      for (const t of ctx.pendingTasks.slice(0, 10)) {
+        const owner = t.assigneeFirstName ? `assigned to ${t.assigneeFirstName}` : 'unassigned';
+        const due = t.dueDate ? ` · due ${t.dueDate.toISOString().slice(0, 10)}` : '';
+        lines.push(`- [PENDING] "${t.title}" (${owner}${due})`);
+      }
+    }
+
+    lines.push('RECENT CHAT MESSAGES IN THIS GROUP (oldest to newest):');
     if (ctx.recentMessages.length === 0) {
       lines.push('(no messages yet)');
     } else {

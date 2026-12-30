@@ -15,6 +15,7 @@ import '../../domain/models/app_notification.dart';
 import '../../domain/models/commitment_day.dart';
 import '../../domain/models/feed_activity.dart';
 import '../../domain/models/group_message.dart';
+import '../../domain/models/group_task.dart';
 import '../../domain/models/journey.dart';
 import '../../domain/models/journey_archive.dart';
 import '../../domain/models/journey_queue_item.dart';
@@ -293,6 +294,8 @@ class GroupCommunityState {
     required this.group,
     required this.feed,
     required this.messages,
+    this.tasks = const [],
+    this.myAssignedTasks = const [],
     this.discoveredGroups = const [],
     this.isRefreshing = false,
     this.isDiscoverLoading = false,
@@ -301,6 +304,8 @@ class GroupCommunityState {
   final AccountabilityGroup? group;
   final List<FeedActivity> feed;
   final List<GroupMessage> messages;
+  final List<GroupTask> tasks;
+  final List<GroupTask> myAssignedTasks;
   final List<AccountabilityGroup> discoveredGroups;
   final bool isRefreshing;
   final bool isDiscoverLoading;
@@ -310,6 +315,8 @@ class GroupCommunityState {
     bool clearGroup = false,
     List<FeedActivity>? feed,
     List<GroupMessage>? messages,
+    List<GroupTask>? tasks,
+    List<GroupTask>? myAssignedTasks,
     List<AccountabilityGroup>? discoveredGroups,
     bool? isRefreshing,
     bool? isDiscoverLoading,
@@ -318,6 +325,8 @@ class GroupCommunityState {
       group: clearGroup ? null : (group ?? this.group),
       feed: feed ?? this.feed,
       messages: messages ?? this.messages,
+      tasks: tasks ?? this.tasks,
+      myAssignedTasks: myAssignedTasks ?? this.myAssignedTasks,
       discoveredGroups: discoveredGroups ?? this.discoveredGroups,
       isRefreshing: isRefreshing ?? this.isRefreshing,
       isDiscoverLoading: isDiscoverLoading ?? this.isDiscoverLoading,
@@ -332,6 +341,8 @@ class GroupController extends StateNotifier<GroupCommunityState> {
           group: _repo.getAssignedGroup(),
           feed: _repo.getGroupFeed(),
           messages: _repo.getGroupMessages(),
+          tasks: _repo.getGroupTasks(),
+          myAssignedTasks: _repo.getMyAssignedTasks(),
         ),
       );
 
@@ -342,6 +353,8 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       group: _repo.getAssignedGroup(),
       feed: _repo.getGroupFeed(),
       messages: _repo.getGroupMessages(),
+      tasks: _repo.getGroupTasks(),
+      myAssignedTasks: _repo.getMyAssignedTasks(),
       discoveredGroups: const [],
     );
   }
@@ -355,6 +368,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
           group: bundle.group,
           feed: bundle.feed,
           messages: bundle.messages,
+          tasks: bundle.tasks,
           isRefreshing: false,
         );
       } else {
@@ -362,11 +376,21 @@ class GroupController extends StateNotifier<GroupCommunityState> {
           group: _repo.getAssignedGroup(),
           feed: _repo.getGroupFeed(),
           messages: _repo.getGroupMessages(),
+          tasks: _repo.getGroupTasks(),
           isRefreshing: false,
         );
       }
     } catch (_) {
       state = state.copyWith(isRefreshing: false);
+    }
+  }
+
+  Future<void> refreshMyAssignedTasks() async {
+    try {
+      final myTasks = await _repo.refreshMyAssignedTasks();
+      state = state.copyWith(myAssignedTasks: myTasks);
+    } catch (_) {
+      // Keep cached tasks
     }
   }
 
@@ -409,8 +433,28 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       group: bundle.group,
       feed: bundle.feed,
       messages: bundle.messages,
+      tasks: bundle.tasks,
       discoveredGroups: updatedDiscovered,
     );
+    return bundle.group;
+  }
+
+  Future<AccountabilityGroup> addMemberByIdentifier({
+    required String groupId,
+    required String identifier,
+  }) async {
+    final bundle = await _repo.addMemberByIdentifier(
+      groupId: groupId,
+      identifier: identifier,
+    );
+    if (state.group?.id == groupId) {
+      state = state.copyWith(
+        group: bundle.group,
+        feed: bundle.feed,
+        messages: bundle.messages,
+        tasks: bundle.tasks,
+      );
+    }
     return bundle.group;
   }
 
@@ -418,6 +462,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     required String name,
     String? description,
     JourneyCategory? category,
+    List<String>? memberIdentifiers,
     required User user,
     required DateTime now,
   }) async {
@@ -425,6 +470,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       name: name,
       description: description,
       category: category,
+      memberIdentifiers: memberIdentifiers,
       user: user,
       now: now,
     );
@@ -436,9 +482,77 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       group: bundle.group,
       feed: bundle.feed,
       messages: bundle.messages,
+      tasks: bundle.tasks,
       discoveredGroups: updatedDiscovered,
     );
     return bundle.group;
+  }
+
+  Future<GroupTask> createTask({
+    required String groupId,
+    required String title,
+    String? assignedToUserId,
+    String? assignedToIdentifier,
+    DateTime? dueDate,
+  }) async {
+    final created = await _repo.createTask(
+      groupId: groupId,
+      title: title,
+      assignedToUserId: assignedToUserId,
+      assignedToIdentifier: assignedToIdentifier,
+      dueDate: dueDate,
+    );
+    state = state.copyWith(
+      tasks: state.group?.id == groupId ? [created, ...state.tasks] : state.tasks,
+      myAssignedTasks: created.isAssignedToMe
+          ? [created, ...state.myAssignedTasks]
+          : state.myAssignedTasks,
+    );
+    // Refresh group silently so any auto-added member or feed event syncs
+    refreshMyGroup();
+    return created;
+  }
+
+  Future<GroupTask> toggleTaskStatus({
+    required String groupId,
+    required String taskId,
+    required bool completed,
+  }) async {
+    // Optimistic update for instant tactile feel
+    final optimisticGroupTasks = state.tasks
+        .map((t) => t.id == taskId ? t.copyWith(isCompleted: completed) : t)
+        .toList();
+    final optimisticMyTasks = state.myAssignedTasks
+        .map((t) => t.id == taskId ? t.copyWith(isCompleted: completed) : t)
+        .toList();
+    state = state.copyWith(
+      tasks: optimisticGroupTasks,
+      myAssignedTasks: optimisticMyTasks,
+    );
+
+    final updated = await _repo.toggleTaskStatus(
+      groupId: groupId,
+      taskId: taskId,
+      completed: completed,
+    );
+    state = state.copyWith(
+      tasks: state.tasks.map((t) => t.id == taskId ? updated : t).toList(),
+      myAssignedTasks: state.myAssignedTasks
+          .map((t) => t.id == taskId ? updated : t)
+          .toList(),
+    );
+    return updated;
+  }
+
+  Future<void> deleteTask({
+    required String groupId,
+    required String taskId,
+  }) async {
+    await _repo.deleteTask(groupId: groupId, taskId: taskId);
+    state = state.copyWith(
+      tasks: state.tasks.where((t) => t.id != taskId).toList(),
+      myAssignedTasks: state.myAssignedTasks.where((t) => t.id != taskId).toList(),
+    );
   }
 
   Future<void> sendMessage({

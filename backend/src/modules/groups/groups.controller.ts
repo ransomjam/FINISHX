@@ -57,6 +57,77 @@ export class GroupsController {
     }
   }
 
+  async addMember(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await groupsService.addMemberByIdentifier(
+        req.params.id,
+        req.user!.userId,
+        req.body.identifier
+      );
+      sendSuccess(res, result, undefined, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getMyAssignedTasks(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tasks = await groupsService.getMyAssignedTasks(req.user!.userId);
+      sendSuccess(res, tasks);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async getTasks(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const tasks = await groupsService.getGroupTasks(req.params.id, req.user!.userId);
+      sendSuccess(res, tasks);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async createTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const task = await groupsService.createGroupTask(
+        req.params.id,
+        req.user!.userId,
+        req.body
+      );
+      sendSuccess(res, task, undefined, 201);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async updateTaskStatus(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const task = await groupsService.updateGroupTaskStatus(
+        req.params.id,
+        req.params.taskId,
+        req.user!.userId,
+        req.body.status
+      );
+      sendSuccess(res, task);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async deleteTask(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const result = await groupsService.deleteGroupTask(
+        req.params.id,
+        req.params.taskId,
+        req.user!.userId
+      );
+      sendSuccess(res, result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getMessages(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const messages = await groupsService.getGroupMessages(req.params.id, req.user!.userId);

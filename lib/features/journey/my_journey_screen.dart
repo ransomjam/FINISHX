@@ -20,6 +20,7 @@ import '../../domain/services/progress_metrics_service.dart';
 import '../courses/widgets/course_grid_card.dart';
 import '../courses/widgets/course_picker_sheet.dart';
 import '../courses/widgets/course_weekly_breakdown_section.dart';
+import '../dashboard/widgets/assigned_tasks_card.dart';
 import 'widgets/journey_dialogs.dart';
 
 class MyJourneyScreen extends ConsumerStatefulWidget {
@@ -33,8 +34,17 @@ class _MyJourneyScreenState extends ConsumerState<MyJourneyScreen> {
   int _selectedTabIndex = 0; // 0: Overview, 1: Schedule, 2: Updates
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(groupControllerProvider.notifier).refreshMyAssignedTasks();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
     final workspace = ref.watch(journeyWorkspaceProvider);
+    final myAssignedTasks = ref.watch(groupControllerProvider).myAssignedTasks;
     final queueCount = ref.watch(archiveQueueControllerProvider).queue.length;
     final metrics = ref.watch(progressMetricsServiceProvider);
     final courseRepo = ref.watch(courseRepositoryProvider);
@@ -181,6 +191,22 @@ class _MyJourneyScreenState extends ConsumerState<MyJourneyScreen> {
                     const SizedBox(height: 16),
 
                     if (_selectedTabIndex == 0) ...[
+                      if (myAssignedTasks.isNotEmpty) ...[
+                        AssignedTasksActivityCard(
+                          tasks: myAssignedTasks,
+                          onOpenGroup: () => context.go('/group'),
+                          onToggleTask: (task) async {
+                            await ref
+                                .read(groupControllerProvider.notifier)
+                                .toggleTaskStatus(
+                                  groupId: task.groupId,
+                                  taskId: task.id,
+                                  completed: !task.isCompleted,
+                                );
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       if (linkedCourse != null)
                         CourseWeeklyBreakdownSection(
                           course: linkedCourse,

@@ -93,6 +93,17 @@ class FinishXApiClient {
     );
   }
 
+  Future<Map<String, dynamic>> delete(
+    String path, {
+    bool authenticated = true,
+  }) async {
+    return _request(
+      method: 'DELETE',
+      path: path,
+      authenticated: authenticated,
+    );
+  }
+
   Future<Map<String, dynamic>> _request({
     required String method,
     required String path,

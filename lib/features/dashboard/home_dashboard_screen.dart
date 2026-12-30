@@ -13,19 +13,35 @@ import '../../core/widgets/finishx_card.dart';
 import '../../core/widgets/finishx_empty_state.dart';
 import '../../core/widgets/finishx_user_avatar.dart';
 import '../courses/widgets/course_grid_card.dart';
+import 'widgets/assigned_tasks_card.dart';
 import 'widgets/dashboard_cards.dart';
 
-class HomeDashboardScreen extends ConsumerWidget {
+class HomeDashboardScreen extends ConsumerStatefulWidget {
   const HomeDashboardScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeDashboardScreen> createState() =>
+      _HomeDashboardScreenState();
+}
+
+class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(groupControllerProvider.notifier).refreshMyAssignedTasks();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final workspace = ref.watch(journeyWorkspaceProvider);
     final archiveQueue = ref.watch(archiveQueueControllerProvider);
     final notifications = ref.watch(notificationsControllerProvider);
     final coursesState = ref.watch(coursesControllerProvider);
     final courseRepo = ref.watch(courseRepositoryProvider);
+    final myAssignedTasks = ref.watch(groupControllerProvider).myAssignedTasks;
 
     final rules = ref.watch(journeyRulesServiceProvider);
     final metrics = ref.watch(progressMetricsServiceProvider);
@@ -101,6 +117,9 @@ class HomeDashboardScreen extends ConsumerWidget {
                   .read(journeyWorkspaceProvider.notifier)
                   .reconcileTimeline();
               await ref.read(groupControllerProvider.notifier).refreshMyGroup();
+              await ref
+                  .read(groupControllerProvider.notifier)
+                  .refreshMyAssignedTasks();
             },
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -386,8 +405,26 @@ class HomeDashboardScreen extends ConsumerWidget {
                         },
                         onResumeJourney: () => context.go('/journey'),
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 14),
                     ],
+
+                    if (myAssignedTasks.isNotEmpty) ...[
+                      AssignedTasksActivityCard(
+                        tasks: myAssignedTasks,
+                        onOpenGroup: () => context.go('/group'),
+                        onToggleTask: (task) async {
+                          await ref
+                              .read(groupControllerProvider.notifier)
+                              .toggleTaskStatus(
+                                groupId: task.groupId,
+                                taskId: task.id,
+                                completed: !task.isCompleted,
+                              );
+                        },
+                      ),
+                      const SizedBox(height: 18),
+                    ] else if (journey != null)
+                      const SizedBox(height: 8),
 
                     // 3. Continue Learning Section matching Screenshot 3
                     Row(

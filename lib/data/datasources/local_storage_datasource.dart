@@ -19,6 +19,8 @@ class LocalStorageDataSource {
   static const String keyGroup = 'fx_assigned_group_v1';
   static const String keyFeed = 'fx_group_feed_v1';
   static const String keyGroupMessages = 'fx_group_messages_v1';
+  static const String keyGroupTasks = 'fx_group_tasks_v1';
+  static const String keyMyAssignedTasks = 'fx_my_assigned_tasks_v1';
   static const String keyLastUserId = 'fx_last_user_id_v1';
   static const String keyNotifications = 'fx_notifications_v1';
   static const String keyPendingSyncOps = 'fx_pending_sync_ops_v1';
@@ -107,6 +109,8 @@ class LocalStorageDataSource {
       keyGroup,
       keyFeed,
       keyGroupMessages,
+      keyGroupTasks,
+      keyMyAssignedTasks,
       keyNotifications,
       keyPendingSyncOps,
       keyLastLocalSave,

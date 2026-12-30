@@ -18,6 +18,7 @@ import '../../domain/enums/app_enums.dart';
 import '../../domain/models/accountability_group.dart';
 import '../../domain/models/feed_activity.dart';
 import '../../domain/models/group_message.dart';
+import '../../domain/models/group_task.dart';
 import '../courses/widgets/course_grid_card.dart';
 
 /// Unified timeline item for WhatsApp-style live chat + inline system pills.
@@ -156,7 +157,12 @@ class _AccountabilityGroupScreenState
     }
   }
 
-  Future<void> _openGroupInfoSheet(AccountabilityGroup group) async {
+  Future<void> _openGroupInfoSheet(AccountabilityGroup initialGroup) async {
+    final inviteCtrl = TextEditingController();
+    bool isInviting = false;
+    String? inviteFeedback;
+    bool inviteIsError = false;
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -164,144 +170,797 @@ class _AccountabilityGroupScreenState
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (ctx) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: 0.58,
-        minChildSize: 0.4,
-        maxChildSize: 0.85,
-        builder: (ctx, scrollCtrl) => Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: FinishXColors.cardBorder,
-                    borderRadius: BorderRadius.circular(99),
+      builder: (ctx) => Consumer(
+        builder: (ctx, sheetRef, _) {
+          final liveState = sheetRef.watch(groupControllerProvider);
+          final group = liveState.group?.id == initialGroup.id
+              ? liveState.group!
+              : initialGroup;
+          final pendingTasksCount = liveState.tasks
+              .where((t) => t.groupId == group.id && !t.isCompleted)
+              .length;
+
+          return StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              return DraggableScrollableSheet(
+                expand: false,
+                initialChildSize: 0.68,
+                minChildSize: 0.45,
+                maxChildSize: 0.9,
+                builder: (ctx, scrollCtrl) => Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    14,
+                    20,
+                    MediaQuery.of(ctx).viewInsets.bottom + 24,
                   ),
-                ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                group.name,
-                style: const TextStyle(
-                  fontFamily: FinishXTypography.headingFont,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'} · Public Group',
-                style: const TextStyle(
-                  fontSize: 12.5,
-                  color: Color(0xFFA8C1B8),
-                ),
-              ),
-              if (group.description != null &&
-                  group.description!.trim().isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  group.description!,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
-              const SizedBox(height: 16),
-              Text(
-                'MEMBERS (${group.members.length})',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 0.6,
-                  color: FinishXColors.kineticMint,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Expanded(
-                child: ListView.separated(
-                  controller: scrollCtrl,
-                  itemCount: group.members.length,
-                  separatorBuilder: (_, __) => Divider(
-                    height: 1,
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                  itemBuilder: (_, index) {
-                    final m = group.members[index];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: m.isAi
-                          ? const _CoachAvatar(radius: 18)
-                          : FinishXUserAvatar(
-                              initials: m.initials,
-                              avatarUrl: m.avatarUrl,
-                              radius: 18,
-                              highlightCurrentUser: m.isCurrentUser,
-                            ),
-                      title: Row(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: FinishXColors.cardBorder,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
                         children: [
-                          Flexible(
-                            child: Text(
-                              m.displayName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w600,
-                                fontSize: 14,
-                              ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  group.name,
+                                  style: const TextStyle(
+                                    fontFamily: FinishXTypography.headingFont,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'} · Public',
+                                  style: const TextStyle(
+                                    fontSize: 12.5,
+                                    color: Color(0xFFA8C1B8),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          if (m.isAi) ...[
-                            const SizedBox(width: 6),
-                            const _SubtleAiBadge(),
-                          ],
-                        ],
-                      ),
-                      subtitle: m.isAi
-                          ? const Text(
-                              'Group accountability companion',
-                              style: TextStyle(
-                                color: Color(0xFF8FB0A6),
-                                fontSize: 11.5,
-                              ),
-                            )
-                          : null,
-                      trailing: m.isCurrentUser
-                          ? Container(
+                          InkWell(
+                            onTap: () {
+                              Navigator.of(ctx).pop();
+                              _openGroupTasksSheet(group);
+                            },
+                            borderRadius: BorderRadius.circular(99),
+                            child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 9,
-                                vertical: 3,
+                                horizontal: 11,
+                                vertical: 6,
                               ),
                               decoration: BoxDecoration(
                                 color: FinishXColors.kineticMint.withValues(
-                                  alpha: 0.16,
+                                  alpha: 0.14,
                                 ),
                                 borderRadius: BorderRadius.circular(99),
-                              ),
-                              child: const Text(
-                                'You',
-                                style: TextStyle(
-                                  color: FinishXColors.kineticMint,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
+                                border: Border.all(
+                                  color: FinishXColors.kineticMint.withValues(
+                                    alpha: 0.35,
+                                  ),
                                 ),
                               ),
-                            )
-                          : null,
-                    );
-                  },
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.checklist_rounded,
+                                    size: 14,
+                                    color: FinishXColors.kineticMint,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    pendingTasksCount > 0
+                                        ? 'Tasks ($pendingTasksCount)'
+                                        : 'Tasks',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: FinishXColors.kineticMint,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (group.description != null &&
+                          group.description!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          group.description!,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      // Minimalistic Add Member by email or username
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: inviteCtrl,
+                              textInputAction: TextInputAction.done,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Add member by email or username',
+                                hintStyle: const TextStyle(
+                                  color: FinishXColors.textMuted,
+                                  fontSize: 13,
+                                ),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 13,
+                                  vertical: 10,
+                                ),
+                                filled: true,
+                                fillColor: FinishXColors.cardSurface,
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: FinishXColors.cardBorder,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                  borderSide: const BorderSide(
+                                    color: FinishXColors.cardBorder,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          SizedBox(
+                            height: 40,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: FinishXColors.kineticMint,
+                                foregroundColor: const Color(0xFF061C19),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              onPressed: isInviting
+                                  ? null
+                                  : () async {
+                                      final raw = inviteCtrl.text.trim();
+                                      if (raw.length < 2) return;
+                                      setSheetState(() {
+                                        isInviting = true;
+                                        inviteFeedback = null;
+                                      });
+                                      try {
+                                        await ref
+                                            .read(
+                                              groupControllerProvider.notifier,
+                                            )
+                                            .addMemberByIdentifier(
+                                              groupId: group.id,
+                                              identifier: raw,
+                                            );
+                                        inviteCtrl.clear();
+                                        setSheetState(() {
+                                          isInviting = false;
+                                          inviteIsError = false;
+                                          inviteFeedback = 'Added to group.';
+                                        });
+                                      } catch (e) {
+                                        setSheetState(() {
+                                          isInviting = false;
+                                          inviteIsError = true;
+                                          inviteFeedback = e
+                                              .toString()
+                                              .replaceFirst('Exception: ', '');
+                                        });
+                                      }
+                                    },
+                              child: isInviting
+                                  ? const SizedBox(
+                                      width: 15,
+                                      height: 15,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: Color(0xFF061C19),
+                                      ),
+                                    )
+                                  : const Text(
+                                      'Add',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (inviteFeedback != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          inviteFeedback!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: inviteIsError
+                                ? const Color(0xFFE08D82)
+                                : FinishXColors.kineticMint,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 14),
+                      Text(
+                        'MEMBERS (${group.members.length})',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          color: FinishXColors.kineticMint,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: ListView.separated(
+                          controller: scrollCtrl,
+                          itemCount: group.members.length,
+                          separatorBuilder: (_, __) => Divider(
+                            height: 1,
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                          itemBuilder: (_, index) {
+                            final m = group.members[index];
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: m.isAi
+                                  ? const _CoachAvatar(radius: 18)
+                                  : FinishXUserAvatar(
+                                      initials: m.initials,
+                                      avatarUrl: m.avatarUrl,
+                                      radius: 18,
+                                      highlightCurrentUser: m.isCurrentUser,
+                                    ),
+                              title: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      m.displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                  if (m.isAi) ...[
+                                    const SizedBox(width: 6),
+                                    const _SubtleAiBadge(),
+                                  ],
+                                ],
+                              ),
+                              subtitle: m.isAi
+                                  ? const Text(
+                                      'Group accountability companion',
+                                      style: TextStyle(
+                                        color: Color(0xFF8FB0A6),
+                                        fontSize: 11.5,
+                                      ),
+                                    )
+                                  : null,
+                              trailing: m.isCurrentUser
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 9,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: FinishXColors.kineticMint
+                                            .withValues(alpha: 0.16),
+                                        borderRadius: BorderRadius.circular(99),
+                                      ),
+                                      child: const Text(
+                                        'You',
+                                        style: TextStyle(
+                                          color: FinishXColors.kineticMint,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    )
+                                  : null,
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openGroupTasksSheet(AccountabilityGroup initialGroup) async {
+    final titleCtrl = TextEditingController();
+    String? selectedAssigneeId;
+    DateTime? selectedDueDate;
+    bool showAssignForm = ref
+        .read(groupControllerProvider)
+        .tasks
+        .where((t) => t.groupId == initialGroup.id)
+        .isEmpty;
+    bool isSaving = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF0A201C),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => Consumer(
+        builder: (ctx, sheetRef, _) {
+          final liveState = sheetRef.watch(groupControllerProvider);
+          final currentUserId = sheetRef.watch(authControllerProvider).user?.id;
+          final group = liveState.group?.id == initialGroup.id
+              ? liveState.group!
+              : initialGroup;
+          final tasks = liveState.tasks
+              .where((t) => t.groupId == group.id)
+              .toList();
+          final humanMembers = group.members.where((m) => !m.isAi).toList();
+          final pendingCount = tasks.where((t) => !t.isCompleted).length;
+
+          return StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              return DraggableScrollableSheet(
+                expand: false,
+                initialChildSize: 0.70,
+                minChildSize: 0.45,
+                maxChildSize: 0.92,
+                builder: (ctx, scrollCtrl) => Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    14,
+                    20,
+                    MediaQuery.of(ctx).viewInsets.bottom + 24,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 38,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: FinishXColors.cardBorder,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Group Tasks',
+                                  style: TextStyle(
+                                    fontFamily: FinishXTypography.headingFont,
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.w800,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                                Text(
+                                  pendingCount == 0
+                                      ? '${group.name} · Optional tasks'
+                                      : '${group.name} · $pendingCount left',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: Color(0xFFA8C1B8),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          InkWell(
+                            onTap: () => setSheetState(
+                              () => showAssignForm = !showAssignForm,
+                            ),
+                            borderRadius: BorderRadius.circular(99),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: showAssignForm
+                                    ? FinishXColors.cardSurface
+                                    : FinishXColors.kineticMint,
+                                borderRadius: BorderRadius.circular(99),
+                                border: showAssignForm
+                                    ? Border.all(
+                                        color: FinishXColors.cardBorder,
+                                      )
+                                    : null,
+                              ),
+                              child: Text(
+                                showAssignForm ? 'Close' : '+ Assign',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: showAssignForm
+                                      ? Colors.white70
+                                      : const Color(0xFF061C19),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (showAssignForm) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: FinishXColors.cardSurface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: FinishXColors.cardBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextField(
+                                controller: titleCtrl,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 14,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: 'What needs to be finished?',
+                                  hintStyle: const TextStyle(
+                                    color: FinishXColors.textMuted,
+                                    fontSize: 13.5,
+                                  ),
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 10,
+                                  ),
+                                  filled: true,
+                                  fillColor: const Color(0xFF071D19),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: const BorderSide(
+                                      color: FinishXColors.cardBorder,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 32,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ChoiceChip(
+                                        label: const Text(
+                                          'Anyone',
+                                          style: TextStyle(fontSize: 11.5),
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        selected: selectedAssigneeId == null,
+                                        onSelected: (_) => setSheetState(
+                                          () => selectedAssigneeId = null,
+                                        ),
+                                      ),
+                                    ),
+                                    ...humanMembers.map((m) {
+                                      final isSel = selectedAssigneeId == m.id;
+                                      return Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
+                                        child: ChoiceChip(
+                                          label: Text(
+                                            m.isCurrentUser
+                                                ? '${m.displayName.split(' ').first} (You)'
+                                                : m.displayName.split(' ').first,
+                                            style: const TextStyle(
+                                              fontSize: 11.5,
+                                            ),
+                                          ),
+                                          visualDensity: VisualDensity.compact,
+                                          selected: isSel,
+                                          onSelected: (_) => setSheetState(
+                                            () => selectedAssigneeId = m.id,
+                                          ),
+                                        ),
+                                      );
+                                    }),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  InkWell(
+                                    onTap: () async {
+                                      final picked = await showDatePicker(
+                                        context: ctx,
+                                        initialDate:
+                                            selectedDueDate ??
+                                            DateTime.now().add(
+                                              const Duration(days: 2),
+                                            ),
+                                        firstDate: DateTime.now(),
+                                        lastDate: DateTime.now().add(
+                                          const Duration(days: 365),
+                                        ),
+                                      );
+                                      if (picked != null) {
+                                        setSheetState(
+                                          () => selectedDueDate = picked,
+                                        );
+                                      }
+                                    },
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFF071D19),
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(
+                                          color: FinishXColors.cardBorder,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.event_outlined,
+                                            size: 14,
+                                            color: FinishXColors.kineticMint,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            selectedDueDate == null
+                                                ? 'Due date (optional)'
+                                                : DateTimeUtils.formatShortDate(
+                                                    selectedDueDate!,
+                                                  ),
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              color: Colors.white70,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const Spacer(),
+                                  ElevatedButton(
+                                    style: ElevatedButton.styleFrom(
+                                      backgroundColor:
+                                          FinishXColors.kineticMint,
+                                      foregroundColor: const Color(0xFF061C19),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 8,
+                                      ),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: isSaving
+                                        ? null
+                                        : () async {
+                                            final title = titleCtrl.text.trim();
+                                            if (title.length < 2) return;
+                                            setSheetState(
+                                              () => isSaving = true,
+                                            );
+                                            try {
+                                              await ref
+                                                  .read(
+                                                    groupControllerProvider
+                                                        .notifier,
+                                                  )
+                                                  .createTask(
+                                                    groupId: group.id,
+                                                    title: title,
+                                                    assignedToUserId:
+                                                        selectedAssigneeId,
+                                                    dueDate: selectedDueDate,
+                                                  );
+                                              titleCtrl.clear();
+                                              setSheetState(() {
+                                                isSaving = false;
+                                                selectedDueDate = null;
+                                                showAssignForm = false;
+                                              });
+                                            } catch (e) {
+                                              setSheetState(
+                                                () => isSaving = false,
+                                              );
+                                              if (ctx.mounted) {
+                                                ScaffoldMessenger.of(
+                                                  ctx,
+                                                ).showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(e.toString()),
+                                                  ),
+                                                );
+                                              }
+                                            }
+                                          },
+                                    child: isSaving
+                                        ? const SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color: Color(0xFF061C19),
+                                            ),
+                                          )
+                                        : const Text(
+                                            'Add Task',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 12.5,
+                                            ),
+                                          ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Expanded(
+                        child: tasks.isEmpty
+                            ? const Center(
+                                child: Text(
+                                  'No group tasks yet. Assigned tasks show up automatically in each member’s activities and FinishX Coach will follow up.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: FinishXColors.textSecondary,
+                                  ),
+                                ),
+                              )
+                            : ListView.separated(
+                                controller: scrollCtrl,
+                                itemCount: tasks.length,
+                                separatorBuilder: (_, __) => Divider(
+                                  height: 1,
+                                  color: Colors.white.withValues(alpha: 0.08),
+                                ),
+                                itemBuilder: (_, index) {
+                                  final GroupTask t = tasks[index];
+                                  final subtitleParts = <String>[
+                                    t.assignedToFirstName != null
+                                        ? 'Assigned to ${t.isAssignedToMe ? 'You' : t.assignedToFirstName}'
+                                        : 'Anyone',
+                                    if (t.dueDate != null)
+                                      'Due ${DateTimeUtils.formatShortDate(t.dueDate!)}',
+                                  ];
+                                  return ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: IconButton(
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(),
+                                      icon: Icon(
+                                        t.isCompleted
+                                            ? Icons.check_circle_rounded
+                                            : Icons
+                                                  .radio_button_unchecked_rounded,
+                                        color: t.isCompleted
+                                            ? FinishXColors.kineticMint
+                                            : FinishXColors.textSecondary,
+                                      ),
+                                      onPressed: () {
+                                        ref
+                                            .read(
+                                              groupControllerProvider.notifier,
+                                            )
+                                            .toggleTaskStatus(
+                                              groupId: group.id,
+                                              taskId: t.id,
+                                              completed: !t.isCompleted,
+                                            );
+                                      },
+                                    ),
+                                    title: Text(
+                                      t.title,
+                                      style: TextStyle(
+                                        color: t.isCompleted
+                                            ? FinishXColors.textMuted
+                                            : Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        decoration: t.isCompleted
+                                            ? TextDecoration.lineThrough
+                                            : null,
+                                      ),
+                                    ),
+                                    subtitle: Text(
+                                      subtitleParts.join(' · '),
+                                      style: const TextStyle(
+                                        fontSize: 11.5,
+                                        color: Color(0xFF9BB6AE),
+                                      ),
+                                    ),
+                                    trailing: t.createdById == currentUserId
+                                        ? IconButton(
+                                            icon: const Icon(
+                                              Icons.delete_outline_rounded,
+                                              size: 18,
+                                              color: FinishXColors.textMuted,
+                                            ),
+                                            onPressed: () {
+                                              ref
+                                                  .read(
+                                                    groupControllerProvider
+                                                        .notifier,
+                                                  )
+                                                  .deleteTask(
+                                                    groupId: group.id,
+                                                    taskId: t.id,
+                                                  );
+                                            },
+                                          )
+                                        : null,
+                                  );
+                                },
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -312,6 +971,7 @@ class _AccountabilityGroupScreenState
 
     final nameCtrl = TextEditingController();
     final descCtrl = TextEditingController();
+    final membersCtrl = TextEditingController();
     JourneyCategory? selectedCategory;
     bool isCreating = false;
 
@@ -388,6 +1048,20 @@ class _AccountabilityGroupScreenState
                       ),
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: membersCtrl,
+                    style: const TextStyle(color: Colors.white, fontSize: 14),
+                    decoration: InputDecoration(
+                      labelText: 'Add members (optional)',
+                      hintText: 'Emails or usernames, separated by commas',
+                      filled: true,
+                      fillColor: FinishXColors.cardSurface,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 12),
                   SizedBox(
                     height: 36,
@@ -427,6 +1101,11 @@ class _AccountabilityGroupScreenState
                       if (name.length < 2 || isCreating) return;
                       setSheetState(() => isCreating = true);
                       try {
+                        final invites = membersCtrl.text
+                            .split(',')
+                            .map((s) => s.trim())
+                            .where((s) => s.length >= 2)
+                            .toList();
                         final group = await ref
                             .read(groupControllerProvider.notifier)
                             .createPublicGroup(
@@ -435,6 +1114,9 @@ class _AccountabilityGroupScreenState
                                   ? null
                                   : descCtrl.text.trim(),
                               category: selectedCategory,
+                              memberIdentifiers: invites.isEmpty
+                                  ? null
+                                  : invites,
                               user: user,
                               now: ref.read(clockProvider)(),
                             );
@@ -464,6 +1146,12 @@ class _AccountabilityGroupScreenState
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('${created.name} is now live & public')),
       );
+      // Pull FinishX Coach's welcome / goal question right into chat
+      _coachFollowUpTimer?.cancel();
+      _coachFollowUpTimer = Timer(const Duration(seconds: 4), () {
+        if (!mounted || _spaceIndex != 0) return;
+        ref.read(groupControllerProvider.notifier).refreshMyGroup();
+      });
     }
   }
 
@@ -594,6 +1282,34 @@ class _AccountabilityGroupScreenState
                         ),
                       ),
                     ),
+                    if (_spaceIndex == 0 && group != null) ...[
+                      Builder(
+                        builder: (_) {
+                          final pending = groupState.tasks
+                              .where(
+                                (t) => t.groupId == group.id && !t.isCompleted,
+                              )
+                              .length;
+                          return IconButton(
+                            tooltip: 'Group Tasks',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () => _openGroupTasksSheet(group),
+                            icon: Badge(
+                              isLabelVisible: pending > 0,
+                              backgroundColor: FinishXColors.kineticMint,
+                              textColor: const Color(0xFF061C19),
+                              label: Text('$pending'),
+                              child: const Icon(
+                                Icons.checklist_rounded,
+                                color: Colors.white,
+                                size: 21,
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                      const SizedBox(width: 2),
+                    ],
                     InkWell(
                       onTap: _openCreatePublicGroupSheet,
                       borderRadius: BorderRadius.circular(99),

@@ -5,6 +5,7 @@ import '../../domain/models/feed_activity.dart';
 import '../../domain/models/feed_reaction.dart';
 import '../../domain/models/group_member.dart';
 import '../../domain/models/group_message.dart';
+import '../../domain/models/group_task.dart';
 import '../../domain/models/user.dart';
 import '../datasources/finishx_api_client.dart';
 import '../datasources/local_storage_datasource.dart';
@@ -14,29 +15,39 @@ class GroupDetailsBundle {
     required this.group,
     required this.feed,
     required this.messages,
+    this.tasks = const [],
   });
 
   final AccountabilityGroup group;
   final List<FeedActivity> feed;
   final List<GroupMessage> messages;
+  final List<GroupTask> tasks;
 }
 
 abstract interface class GroupRepository {
   AccountabilityGroup? getAssignedGroup();
   List<FeedActivity> getGroupFeed();
   List<GroupMessage> getGroupMessages();
+  List<GroupTask> getGroupTasks();
+  List<GroupTask> getMyAssignedTasks();
 
   Future<GroupDetailsBundle?> refreshMyGroup();
+  Future<List<GroupTask>> refreshMyAssignedTasks();
   Future<List<AccountabilityGroup>> discoverGroups({
     JourneyCategory? category,
     String? search,
   });
   Future<GroupDetailsBundle> fetchGroupDetails(String groupId);
   Future<GroupDetailsBundle> joinGroup(String groupId);
+  Future<GroupDetailsBundle> addMemberByIdentifier({
+    required String groupId,
+    required String identifier,
+  });
   Future<GroupDetailsBundle> createPublicGroup({
     required String name,
     String? description,
     JourneyCategory? category,
+    List<String>? memberIdentifiers,
     required User user,
     required DateTime now,
   });
@@ -45,6 +56,22 @@ abstract interface class GroupRepository {
     required String content,
     required User user,
     required DateTime now,
+  });
+  Future<GroupTask> createTask({
+    required String groupId,
+    required String title,
+    String? assignedToUserId,
+    String? assignedToIdentifier,
+    DateTime? dueDate,
+  });
+  Future<GroupTask> toggleTaskStatus({
+    required String groupId,
+    required String taskId,
+    required bool completed,
+  });
+  Future<void> deleteTask({
+    required String groupId,
+    required String taskId,
   });
 
   Future<AccountabilityGroup> assignGroupForCategory({
@@ -107,6 +134,22 @@ class HybridCloudGroupRepository implements GroupRepository {
   }
 
   @override
+  List<GroupTask> getGroupTasks() {
+    return _storage
+        .readList(LocalStorageDataSource.keyGroupTasks)
+        .map(GroupTask.fromJson)
+        .toList();
+  }
+
+  @override
+  List<GroupTask> getMyAssignedTasks() {
+    return _storage
+        .readList(LocalStorageDataSource.keyMyAssignedTasks)
+        .map(GroupTask.fromJson)
+        .toList();
+  }
+
+  @override
   Future<GroupDetailsBundle?> refreshMyGroup() async {
     if (!_api.hasSessionTokens) {
       final cached = getAssignedGroup();
@@ -115,6 +158,7 @@ class HybridCloudGroupRepository implements GroupRepository {
         group: cached,
         feed: getGroupFeed(),
         messages: getGroupMessages(),
+        tasks: getGroupTasks(),
       );
     }
 
@@ -134,7 +178,28 @@ class HybridCloudGroupRepository implements GroupRepository {
         group: cached,
         feed: getGroupFeed(),
         messages: getGroupMessages(),
+        tasks: getGroupTasks(),
       );
+    }
+  }
+
+  @override
+  Future<List<GroupTask>> refreshMyAssignedTasks() async {
+    if (!_api.hasSessionTokens) return getMyAssignedTasks();
+    try {
+      final res = await _api.get('/groups/tasks/my', authenticated: true);
+      final rawList = res['data'] as List<dynamic>? ?? const [];
+      final tasks = rawList
+          .whereType<Map<String, dynamic>>()
+          .map(GroupTask.fromJson)
+          .toList();
+      await _storage.writeList(
+        LocalStorageDataSource.keyMyAssignedTasks,
+        tasks.map((t) => t.toJson()).toList(),
+      );
+      return tasks;
+    } catch (_) {
+      return getMyAssignedTasks();
     }
   }
 
@@ -184,14 +249,37 @@ class HybridCloudGroupRepository implements GroupRepository {
   }
 
   @override
+  Future<GroupDetailsBundle> addMemberByIdentifier({
+    required String groupId,
+    required String identifier,
+  }) async {
+    final res = await _api.post(
+      '/groups/$groupId/members',
+      body: {'identifier': identifier.trim()},
+      authenticated: true,
+    );
+    final data = res['data'] as Map<String, dynamic>;
+    final bundle = _parseGroupBundle(data);
+    if (getAssignedGroup()?.id == groupId) {
+      await _persistActiveBundle(bundle);
+    }
+    return bundle;
+  }
+
+  @override
   Future<GroupDetailsBundle> createPublicGroup({
     required String name,
     String? description,
     JourneyCategory? category,
+    List<String>? memberIdentifiers,
     required User user,
     required DateTime now,
   }) async {
     final cleanName = name.trim();
+    final cleanInvites = (memberIdentifiers ?? const [])
+        .map((s) => s.trim())
+        .where((s) => s.length >= 2)
+        .toList();
     if (_api.hasSessionTokens) {
       final res = await _api.post(
         '/groups',
@@ -200,6 +288,7 @@ class HybridCloudGroupRepository implements GroupRepository {
           if (description != null && description.trim().isNotEmpty)
             'description': description.trim(),
           if (category != null) 'category': _toApiCategory(category),
+          if (cleanInvites.isNotEmpty) 'memberIdentifiers': cleanInvites,
         },
         authenticated: true,
       );
@@ -438,6 +527,96 @@ class HybridCloudGroupRepository implements GroupRepository {
     return updated;
   }
 
+  @override
+  Future<GroupTask> createTask({
+    required String groupId,
+    required String title,
+    String? assignedToUserId,
+    String? assignedToIdentifier,
+    DateTime? dueDate,
+  }) async {
+    final res = await _api.post(
+      '/groups/$groupId/tasks',
+      body: {
+        'title': title.trim(),
+        if (assignedToUserId != null && assignedToUserId.isNotEmpty)
+          'assignedToUserId': assignedToUserId,
+        if (assignedToIdentifier != null && assignedToIdentifier.trim().isNotEmpty)
+          'assignedToIdentifier': assignedToIdentifier.trim(),
+        if (dueDate != null) 'dueDate': dueDate.toUtc().toIso8601String(),
+      },
+      authenticated: true,
+    );
+    final data = res['data'] as Map<String, dynamic>;
+    final task = GroupTask.fromJson(data);
+    if (getAssignedGroup()?.id == groupId) {
+      final updated = [task, ...getGroupTasks()];
+      await _storage.writeList(
+        LocalStorageDataSource.keyGroupTasks,
+        updated.map((t) => t.toJson()).toList(),
+      );
+    }
+    if (task.isAssignedToMe) {
+      final myUpdated = [task, ...getMyAssignedTasks()];
+      await _storage.writeList(
+        LocalStorageDataSource.keyMyAssignedTasks,
+        myUpdated.map((t) => t.toJson()).toList(),
+      );
+    }
+    return task;
+  }
+
+  @override
+  Future<GroupTask> toggleTaskStatus({
+    required String groupId,
+    required String taskId,
+    required bool completed,
+  }) async {
+    final res = await _api.patch(
+      '/groups/$groupId/tasks/$taskId',
+      body: {'status': completed ? 'COMPLETED' : 'PENDING'},
+      authenticated: true,
+    );
+    final data = res['data'] as Map<String, dynamic>;
+    final updatedTask = GroupTask.fromJson(data);
+
+    final updatedGroupTasks = getGroupTasks()
+        .map((t) => t.id == taskId ? updatedTask : t)
+        .toList();
+    await _storage.writeList(
+      LocalStorageDataSource.keyGroupTasks,
+      updatedGroupTasks.map((t) => t.toJson()).toList(),
+    );
+
+    final updatedMyTasks = getMyAssignedTasks()
+        .map((t) => t.id == taskId ? updatedTask : t)
+        .toList();
+    await _storage.writeList(
+      LocalStorageDataSource.keyMyAssignedTasks,
+      updatedMyTasks.map((t) => t.toJson()).toList(),
+    );
+
+    return updatedTask;
+  }
+
+  @override
+  Future<void> deleteTask({
+    required String groupId,
+    required String taskId,
+  }) async {
+    await _api.delete('/groups/$groupId/tasks/$taskId', authenticated: true);
+    final updatedGroupTasks = getGroupTasks().where((t) => t.id != taskId).toList();
+    await _storage.writeList(
+      LocalStorageDataSource.keyGroupTasks,
+      updatedGroupTasks.map((t) => t.toJson()).toList(),
+    );
+    final updatedMyTasks = getMyAssignedTasks().where((t) => t.id != taskId).toList();
+    await _storage.writeList(
+      LocalStorageDataSource.keyMyAssignedTasks,
+      updatedMyTasks.map((t) => t.toJson()).toList(),
+    );
+  }
+
   Future<void> _persistActiveBundle(GroupDetailsBundle bundle) async {
     await _storage.writeObject(
       LocalStorageDataSource.keyGroup,
@@ -450,6 +629,10 @@ class HybridCloudGroupRepository implements GroupRepository {
     await _storage.writeList(
       LocalStorageDataSource.keyGroupMessages,
       bundle.messages.map((m) => m.toJson()).toList(),
+    );
+    await _storage.writeList(
+      LocalStorageDataSource.keyGroupTasks,
+      bundle.tasks.map((t) => t.toJson()).toList(),
     );
   }
 
@@ -465,7 +648,17 @@ class HybridCloudGroupRepository implements GroupRepository {
         .whereType<Map<String, dynamic>>()
         .map(GroupMessage.fromJson)
         .toList();
-    return GroupDetailsBundle(group: group, feed: feed, messages: messages);
+    final rawTasks = data['tasks'] as List<dynamic>? ?? const [];
+    final tasks = rawTasks
+        .whereType<Map<String, dynamic>>()
+        .map(GroupTask.fromJson)
+        .toList();
+    return GroupDetailsBundle(
+      group: group,
+      feed: feed,
+      messages: messages,
+      tasks: tasks,
+    );
   }
 
   AccountabilityGroup _parseGroupSummary(Map<String, dynamic> data) {
