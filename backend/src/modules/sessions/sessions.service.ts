@@ -1,6 +1,7 @@
 import { prisma } from '../../database/prisma';
 import { BadRequestError, NotFoundError } from '../../common/errors/app-error';
 import { logger } from '../../common/logger';
+import { aiCoachService } from '../ai-coach/ai-coach.service';
 import {
   StartSessionInput,
   EndSessionInput,
@@ -156,6 +157,7 @@ export class SessionsService {
     const now = new Date();
     const inProgress = await prisma.session.findMany({
       where: { userId, status: 'IN_PROGRESS' },
+      include: { journey: { select: { name: true, groupId: true } } },
     });
     for (const s of inProgress) {
       const actualMins = s.startedAt
@@ -169,6 +171,11 @@ export class SessionsService {
           actualDurationMinutes: actualMins,
         },
       });
+      if (s.journey.groupId) {
+        aiCoachService
+          .onSessionCompleted(s.journey.groupId, userId, s.journey.name, actualMins)
+          .catch(() => {});
+      }
     }
     return { completedCount: inProgress.length };
   }
@@ -264,6 +271,17 @@ export class SessionsService {
     });
 
     logger.info(`Session ended: ${sessionId} (${input.actualDurationMinutes}m)`);
+
+    if (session.journey.groupId) {
+      aiCoachService
+        .onSessionCompleted(
+          session.journey.groupId,
+          userId,
+          session.journey.name,
+          input.actualDurationMinutes
+        )
+        .catch(() => {});
+    }
 
     return prisma.session.findUnique({
       where: { id: sessionId },

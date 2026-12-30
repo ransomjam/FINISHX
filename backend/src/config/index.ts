@@ -38,6 +38,10 @@ const envSchema = z.object({
   // Google Sign-In OAuth Web Client ID (optional audience check)
   GOOGLE_CLIENT_ID: z.string().optional(),
 
+  // Google Gemini API (powers autonomous FinishX Coach in group chats)
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+
   // SMTP Settings
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z

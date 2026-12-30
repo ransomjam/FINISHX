@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -55,6 +57,9 @@ class _AccountabilityGroupScreenState
   bool _isSendingMessage = false;
   bool _dismissedQuickCheckIn = false;
   String? _joiningGroupId;
+  Timer? _chatPollTimer;
+  Timer? _coachFollowUpTimer;
+  int _lastMessageCount = 0;
 
   @override
   void initState() {
@@ -63,10 +68,16 @@ class _AccountabilityGroupScreenState
       ref.read(groupControllerProvider.notifier).refreshMyGroup();
       ref.read(groupControllerProvider.notifier).loadDiscoverGroups();
     });
+    _chatPollTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (!mounted || _spaceIndex != 0) return;
+      ref.read(groupControllerProvider.notifier).refreshMyGroup();
+    });
   }
 
   @override
   void dispose() {
+    _chatPollTimer?.cancel();
+    _coachFollowUpTimer?.cancel();
     _messageCtrl.dispose();
     _messageFocus.dispose();
     _chatScrollCtrl.dispose();
@@ -103,6 +114,16 @@ class _AccountabilityGroupScreenState
             now: ref.read(clockProvider)(),
           );
       _scrollToBottom();
+      // Gently refresh a few seconds later so FinishX Coach's reply appears live
+      _coachFollowUpTimer?.cancel();
+      _coachFollowUpTimer = Timer(const Duration(seconds: 5), () {
+        if (!mounted || _spaceIndex != 0) return;
+        ref.read(groupControllerProvider.notifier).refreshMyGroup();
+        _coachFollowUpTimer = Timer(const Duration(seconds: 5), () {
+          if (!mounted || _spaceIndex != 0) return;
+          ref.read(groupControllerProvider.notifier).refreshMyGroup();
+        });
+      });
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(
@@ -215,20 +236,43 @@ class _AccountabilityGroupScreenState
                     final m = group.members[index];
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
-                      leading: FinishXUserAvatar(
-                        initials: m.initials,
-                        avatarUrl: m.avatarUrl,
-                        radius: 18,
-                        highlightCurrentUser: m.isCurrentUser,
+                      leading: m.isAi
+                          ? const _CoachAvatar(radius: 18)
+                          : FinishXUserAvatar(
+                              initials: m.initials,
+                              avatarUrl: m.avatarUrl,
+                              radius: 18,
+                              highlightCurrentUser: m.isCurrentUser,
+                            ),
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              m.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                          if (m.isAi) ...[
+                            const SizedBox(width: 6),
+                            const _SubtleAiBadge(),
+                          ],
+                        ],
                       ),
-                      title: Text(
-                        m.displayName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w600,
-                          fontSize: 14,
-                        ),
-                      ),
+                      subtitle: m.isAi
+                          ? const Text(
+                              'Group accountability companion',
+                              style: TextStyle(
+                                color: Color(0xFF8FB0A6),
+                                fontSize: 11.5,
+                              ),
+                            )
+                          : null,
                       trailing: m.isCurrentUser
                           ? Container(
                               padding: const EdgeInsets.symmetric(
@@ -451,6 +495,17 @@ class _AccountabilityGroupScreenState
     final openJourney = ref.watch(journeyWorkspaceProvider).openJourney;
     final now = ref.watch(clockProvider)();
     final group = groupState.group;
+
+    // Auto-scroll when a new message (e.g. from FinishX Coach or a teammate) arrives
+    if (groupState.messages.length > _lastMessageCount) {
+      final hadPrevious = _lastMessageCount > 0;
+      _lastMessageCount = groupState.messages.length;
+      if (hadPrevious && _spaceIndex == 0) {
+        _scrollToBottom();
+      }
+    } else if (groupState.messages.length != _lastMessageCount) {
+      _lastMessageCount = groupState.messages.length;
+    }
 
     // Private optional question meant ONLY for this user to answer straight into chat
     final personalQuestion = coursesState
@@ -1059,11 +1114,13 @@ class _WhatsAppChatBubble extends StatelessWidget {
       mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
       children: [
         if (!isMe) ...[
-          FinishXUserAvatar(
-            initials: message.senderInitials,
-            avatarUrl: message.senderAvatarUrl,
-            radius: 15,
-          ),
+          message.isAi
+              ? const _CoachAvatar(radius: 15)
+              : FinishXUserAvatar(
+                  initials: message.senderInitials,
+                  avatarUrl: message.senderAvatarUrl,
+                  radius: 15,
+                ),
           const SizedBox(width: 8),
         ],
         Flexible(
@@ -1071,7 +1128,11 @@ class _WhatsAppChatBubble extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 290),
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
             decoration: BoxDecoration(
-              color: isMe ? const Color(0xFF14473B) : const Color(0xFF0E2621),
+              color: isMe
+                  ? const Color(0xFF14473B)
+                  : message.isAi
+                      ? const Color(0xFF0D2A24)
+                      : const Color(0xFF0E2621),
               borderRadius: BorderRadius.only(
                 topLeft: const Radius.circular(16),
                 topRight: const Radius.circular(16),
@@ -1081,22 +1142,39 @@ class _WhatsAppChatBubble extends StatelessWidget {
               border: Border.all(
                 color: isMe
                     ? FinishXColors.kineticMint.withValues(alpha: 0.35)
-                    : FinishXColors.cardBorder,
+                    : message.isAi
+                        ? FinishXColors.kineticMint.withValues(alpha: 0.22)
+                        : FinishXColors.cardBorder,
               ),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (!isMe) ...[
-                  Text(
-                    message.senderFirstName,
-                    style: const TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w700,
-                      color: FinishXColors.kineticMint,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          message.isAi
+                              ? message.senderName
+                              : message.senderFirstName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: FinishXColors.kineticMint,
+                          ),
+                        ),
+                      ),
+                      if (message.isAi) ...[
+                        const SizedBox(width: 5),
+                        const _SubtleAiBadge(),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                 ],
                 Text(
                   message.content,
@@ -1472,6 +1550,66 @@ class _GroupTabPill extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SubtleAiBadge extends StatelessWidget {
+  const _SubtleAiBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5.5, vertical: 1.5),
+      decoration: BoxDecoration(
+        color: FinishXColors.kineticMint.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: FinishXColors.kineticMint.withValues(alpha: 0.30),
+          width: 0.75,
+        ),
+      ),
+      child: const Text(
+        'AI',
+        style: TextStyle(
+          fontSize: 9,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.4,
+          color: Color(0xFF9DF0CD),
+          height: 1.15,
+        ),
+      ),
+    );
+  }
+}
+
+class _CoachAvatar extends StatelessWidget {
+  const _CoachAvatar({this.radius = 15});
+
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: radius * 2,
+      height: radius * 2,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF1A4F43), Color(0xFF0E2F28)],
+        ),
+        border: Border.all(
+          color: FinishXColors.kineticMint.withValues(alpha: 0.45),
+          width: 1,
+        ),
+      ),
+      child: Icon(
+        Icons.auto_awesome_rounded,
+        size: radius * 0.95,
+        color: FinishXColors.kineticMint,
       ),
     );
   }

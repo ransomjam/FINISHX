@@ -3,6 +3,7 @@ import { prisma } from '../../database/prisma';
 import { logger } from '../../common/logger';
 import { ForbiddenError, NotFoundError } from '../../common/errors/app-error';
 import { fcmService } from '../../integrations/firebase/fcm.service';
+import { aiCoachService } from '../ai-coach/ai-coach.service';
 import { CreateGroupInput } from './groups.schema';
 
 function inferCategoryFromText(text: string): JourneyCategory {
@@ -143,6 +144,8 @@ export class GroupsService {
     logger.info(
       `User ${userId} created public group "${created.name}" (${created.id}, ${resolvedCategory})`
     );
+    await aiCoachService.ensureCoachInGroup(created.id).catch(() => {});
+    aiCoachService.onGroupReady(created.id, user?.firstName).catch(() => {});
     return this.getGroupDetails(created.id, userId);
   }
 
@@ -306,6 +309,8 @@ export class GroupsService {
     ).catch(() => {});
 
     logger.info(`Assigned user ${userId} to real public group ${group.id}`);
+    await aiCoachService.ensureCoachInGroup(group.id).catch(() => {});
+    aiCoachService.onGroupReady(group.id, displayName).catch(() => {});
     return this.getGroupDetails(group.id, userId);
   }
 
@@ -365,6 +370,7 @@ export class GroupsService {
                 name: true,
                 firstName: true,
                 avatarUrl: true,
+                isAi: true,
               },
             },
           },
@@ -384,7 +390,7 @@ export class GroupsService {
           orderBy: { createdAt: 'desc' },
           include: {
             user: {
-              select: { id: true, name: true, firstName: true, avatarUrl: true },
+              select: { id: true, name: true, firstName: true, avatarUrl: true, isAi: true },
             },
           },
         },
@@ -421,6 +427,7 @@ export class GroupsService {
         avatarUrl: m.user.avatarUrl,
         joinedAt: m.joinedAt,
         isCurrentUser: m.user.id === userId,
+        isAi: Boolean(m.user.isAi),
       })),
       recentFeed: g.feed.map((f) => this.serializeFeedActivity(f, userId)),
       recentMessages: g.messages
@@ -431,6 +438,9 @@ export class GroupsService {
   }
 
   async getGroupDetails(groupId: string, userId: string) {
+    // Lazily ensure FinishX Coach is present in existing groups too
+    await aiCoachService.ensureCoachInGroup(groupId).catch(() => {});
+
     const group = await prisma.accountabilityGroup.findUnique({
       where: { id: groupId },
       include: {
@@ -443,6 +453,7 @@ export class GroupsService {
                 name: true,
                 firstName: true,
                 avatarUrl: true,
+                isAi: true,
               },
             },
           },
@@ -472,6 +483,7 @@ export class GroupsService {
                 name: true,
                 firstName: true,
                 avatarUrl: true,
+                isAi: true,
               },
             },
           },
@@ -487,6 +499,11 @@ export class GroupsService {
     }
 
     const isMember = group.members.some((m) => m.userId === userId);
+
+    // If an active group has no messages yet, trigger FinishX Coach's welcome spark asynchronously
+    if (group._count.messages === 0 && isMember) {
+      aiCoachService.onGroupReady(groupId).catch(() => {});
+    }
 
     return {
       id: group.id,
@@ -507,6 +524,7 @@ export class GroupsService {
         avatarUrl: m.user.avatarUrl,
         joinedAt: m.joinedAt,
         isCurrentUser: m.user.id === userId,
+        isAi: Boolean(m.user.isAi),
       })),
       feed: group.feed.map((f) => this.serializeFeedActivity(f, userId)),
       messages: group.messages
@@ -590,7 +608,7 @@ export class GroupsService {
       take: 80,
       include: {
         user: {
-          select: { id: true, name: true, firstName: true, avatarUrl: true },
+          select: { id: true, name: true, firstName: true, avatarUrl: true, isAi: true },
         },
       },
     });
@@ -625,7 +643,7 @@ export class GroupsService {
       },
       include: {
         user: {
-          select: { id: true, name: true, firstName: true, avatarUrl: true },
+          select: { id: true, name: true, firstName: true, avatarUrl: true, isAi: true },
         },
       },
     });
@@ -643,6 +661,11 @@ export class GroupsService {
       `${senderName}: ${created.content.slice(0, 120)}`,
       { groupId, type: 'group_message' }
     ).catch(() => {});
+
+    // Trigger autonomous FinishX Coach evaluation asynchronously (zero added latency)
+    aiCoachService
+      .handleIncomingGroupMessage(groupId, userId, created.content)
+      .catch(() => {});
 
     return this.serializeMessage(created, userId);
   }
@@ -745,7 +768,11 @@ export class GroupsService {
     data: Record<string, string>
   ) {
     const members = await prisma.groupMember.findMany({
-      where: { groupId, userId: { not: excludeUserId } },
+      where: {
+        groupId,
+        userId: { not: excludeUserId },
+        user: { isAi: false },
+      },
       include: {
         user: { include: { devices: { select: { deviceToken: true } } } },
       },
@@ -769,10 +796,17 @@ export class GroupsService {
       userId: string;
       content: string;
       createdAt: Date;
-      user: { id: string; name: string; firstName: string; avatarUrl: string | null };
+      user: {
+        id: string;
+        name: string;
+        firstName: string;
+        avatarUrl: string | null;
+        isAi?: boolean;
+      };
     },
     currentUserId: string
   ) {
+    const senderIsAi = Boolean(m.user.isAi);
     return {
       id: m.id,
       groupId: m.groupId,
@@ -780,6 +814,8 @@ export class GroupsService {
       senderName: m.user.name,
       senderFirstName: m.user.firstName,
       senderAvatarUrl: m.user.avatarUrl,
+      senderIsAi,
+      isAi: senderIsAi,
       content: m.content,
       createdAt: m.createdAt.toISOString(),
       isCurrentUser: m.userId === currentUserId,

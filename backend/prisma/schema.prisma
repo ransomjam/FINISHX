@@ -131,6 +131,7 @@ model User {
   name                  String
   firstName             String
   avatarUrl             String?
+  isAi                  Boolean           @default(false)
   authProvider          AuthProvider      @default(EMAIL)
   emailVerified         Boolean           @default(false)
   verificationToken     String?

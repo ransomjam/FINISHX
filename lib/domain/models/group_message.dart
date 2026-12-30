@@ -9,6 +9,7 @@ class GroupMessage {
     required this.createdAt,
     this.senderAvatarUrl,
     this.isCurrentUser = false,
+    this.isAi = false,
   });
 
   final String id;
@@ -20,8 +21,10 @@ class GroupMessage {
   final String content;
   final DateTime createdAt;
   final bool isCurrentUser;
+  final bool isAi;
 
   String get senderInitials {
+    if (isAi) return 'FX';
     final parts = senderName
         .trim()
         .split(RegExp(r'\s+'))
@@ -45,12 +48,17 @@ class GroupMessage {
     'content': content,
     'createdAt': createdAt.toIso8601String(),
     'isCurrentUser': isCurrentUser,
+    'isAi': isAi,
   };
 
   factory GroupMessage.fromJson(Map<String, dynamic> json) {
     final senderName = (json['senderName'] as String?) ?? 'Member';
     final senderFirst =
         (json['senderFirstName'] as String?) ?? senderName.split(' ').first;
+    final isAi =
+        (json['senderIsAi'] as bool?) ??
+        (json['isAi'] as bool?) ??
+        (senderName.trim().toLowerCase() == 'finishx coach');
     return GroupMessage(
       id: (json['id'] as String?) ?? '',
       groupId: (json['groupId'] as String?) ?? '',
@@ -63,6 +71,7 @@ class GroupMessage {
           DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
           DateTime.now(),
       isCurrentUser: (json['isCurrentUser'] as bool?) ?? false,
+      isAi: isAi,
     );
   }
 }

@@ -6,6 +6,7 @@ class GroupMember {
     required this.joinedAt,
     this.avatarUrl,
     this.isCurrentUser = false,
+    this.isAi = false,
   });
 
   final String id;
@@ -14,6 +15,7 @@ class GroupMember {
   final DateTime joinedAt;
   final String? avatarUrl;
   final bool isCurrentUser;
+  final bool isAi;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -22,14 +24,21 @@ class GroupMember {
     'joinedAt': joinedAt.toIso8601String(),
     'avatarUrl': avatarUrl,
     'isCurrentUser': isCurrentUser,
+    'isAi': isAi,
   };
 
-  factory GroupMember.fromJson(Map<String, dynamic> json) => GroupMember(
-    id: json['id'] as String,
-    displayName: json['displayName'] as String,
-    initials: json['initials'] as String,
-    joinedAt: DateTime.parse(json['joinedAt'] as String),
-    avatarUrl: json['avatarUrl'] as String?,
-    isCurrentUser: json['isCurrentUser'] as bool? ?? false,
-  );
+  factory GroupMember.fromJson(Map<String, dynamic> json) {
+    final name = json['displayName'] as String;
+    return GroupMember(
+      id: json['id'] as String,
+      displayName: name,
+      initials: json['initials'] as String,
+      joinedAt: DateTime.parse(json['joinedAt'] as String),
+      avatarUrl: json['avatarUrl'] as String?,
+      isCurrentUser: json['isCurrentUser'] as bool? ?? false,
+      isAi:
+          (json['isAi'] as bool?) ??
+          (name.trim().toLowerCase() == 'finishx coach'),
+    );
+  }
 }

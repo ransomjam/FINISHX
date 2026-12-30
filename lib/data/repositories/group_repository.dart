@@ -472,7 +472,10 @@ class HybridCloudGroupRepository implements GroupRepository {
     final rawMembers = data['members'] as List<dynamic>? ?? const [];
     final members = rawMembers.whereType<Map<String, dynamic>>().map((m) {
       final name = (m['name'] as String?) ?? (m['firstName'] as String?) ?? 'Member';
-      final initials = _initialsFor(name);
+      final isAi =
+          (m['isAi'] as bool?) ??
+          (name.trim().toLowerCase() == 'finishx coach');
+      final initials = isAi ? 'FX' : _initialsFor(name);
       return GroupMember(
         id: (m['id'] as String?) ?? '',
         displayName: name,
@@ -482,6 +485,7 @@ class HybridCloudGroupRepository implements GroupRepository {
             DateTime.tryParse((m['joinedAt'] as String?) ?? '') ??
             DateTime.now(),
         isCurrentUser: (m['isCurrentUser'] as bool?) ?? false,
+        isAi: isAi,
       );
     }).toList();
 
