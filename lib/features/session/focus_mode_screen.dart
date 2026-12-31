@@ -33,18 +33,46 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
   int _totalDurationSeconds = 25 * 60;
   int _remainingSeconds = 25 * 60;
   bool _initializedDuration = false;
-  bool _isRunning = false;
+  bool _isRunning = true; // Auto-starts immediately when user enters Focus Mode!
   int _currentInterval = 1;
   static const int _totalIntervals = 4;
   Timer? _timer;
   bool _isEnding = false;
 
-  void _syncInitialDurationIfNeeded(int sessionDurationMinutes) {
-    if (_initializedDuration) return;
-    _initializedDuration = true;
+  void _syncFromSession(DateTime startedAt, int sessionDurationMinutes) {
     final mins = sessionDurationMinutes.clamp(5, 240);
-    _totalDurationSeconds = mins * 60;
-    _remainingSeconds = mins * 60;
+    final totalSecs = mins * 60;
+    if (!_initializedDuration) {
+      _initializedDuration = true;
+      _totalDurationSeconds = totalSecs;
+      final now = ref.read(clockProvider)();
+      final elapsed = now.difference(startedAt).inSeconds;
+      _remainingSeconds = (totalSecs - elapsed).clamp(0, totalSecs);
+      _isRunning = _remainingSeconds > 0;
+      _startTickerIfRunning();
+    } else if (_totalDurationSeconds != totalSecs && _isRunning) {
+      // Reflect added time smoothly
+      final diff = totalSecs - _totalDurationSeconds;
+      _totalDurationSeconds = totalSecs;
+      _remainingSeconds = (_remainingSeconds + diff).clamp(0, totalSecs);
+    }
+  }
+
+  void _startTickerIfRunning() {
+    _timer?.cancel();
+    if (!_isRunning) return;
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_remainingSeconds > 0) {
+        setState(() => _remainingSeconds--);
+      } else {
+        timer.cancel();
+        setState(() => _isRunning = false);
+      }
+    });
   }
 
   @override
@@ -59,18 +87,7 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
       setState(() => _isRunning = false);
     } else {
       setState(() => _isRunning = true);
-      _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
-        if (_remainingSeconds > 0) {
-          setState(() => _remainingSeconds--);
-        } else {
-          timer.cancel();
-          setState(() => _isRunning = false);
-        }
-      });
+      _startTickerIfRunning();
     }
   }
 
@@ -272,7 +289,10 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
     final textTheme = Theme.of(context).textTheme;
 
     if (activeSession != null) {
-      _syncInitialDurationIfNeeded(activeSession.durationMinutes);
+      _syncFromSession(
+        activeSession.startedAt ?? DateTime.now(),
+        activeSession.durationMinutes,
+      );
     }
 
     final minutes = _remainingSeconds ~/ 60;
@@ -333,12 +353,40 @@ class _FocusModeScreenState extends ConsumerState<FocusModeScreen> {
                                 ),
                               ),
 
-                              // Header matching Screen 1 (Avatar, Greeting, Bell)
+                              // Header matching Screen 1 (Minimize Back, Avatar, Greeting, Bell)
                               Row(
                                 children: [
                                   Container(
-                                    width: 44,
-                                    height: 44,
+                                    width: 38,
+                                    height: 38,
+                                    decoration: BoxDecoration(
+                                      color: FinishXColors.cardSurface,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: FinishXColors.cardBorder,
+                                      ),
+                                    ),
+                                    child: IconButton(
+                                      tooltip: 'Minimize (keeps running)',
+                                      padding: EdgeInsets.zero,
+                                      icon: const Icon(
+                                        Icons.arrow_back_rounded,
+                                        size: 19,
+                                        color: Colors.white,
+                                      ),
+                                      onPressed: () {
+                                        if (context.canPop()) {
+                                          context.pop();
+                                        } else {
+                                          context.go('/home');
+                                        }
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Container(
+                                    width: 40,
+                                    height: 40,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
                                       border: Border.all(

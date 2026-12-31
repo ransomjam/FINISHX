@@ -43,6 +43,7 @@ interface GroupContextSnapshot {
     currentWeek?: number;
     completedSessions7d: number;
     missedSessions7d: number;
+    totalFocusMinutes: number;
     recentUpdates: string[];
   }>;
   matchedCourse?: {
@@ -432,20 +433,27 @@ class AiCoachService {
 
       const member = ctx.humanMembers.find((m) => m.id === userId);
       const firstName = member?.firstName || 'teammate';
+      const totalMins = member?.totalFocusMinutes ?? durationMinutes;
+      const hoursLabel =
+        totalMins >= 60
+          ? `${(totalMins / 60).toFixed(1).replace(/\.0$/, '')} hrs`
+          : `${totalMins} mins`;
 
       const prompt = this.formatContextPrompt(
         ctx,
-        `${firstName} just finished a ${durationMinutes}-minute focus session on "${journeyName}" in this group. Write a short, warm 1-2 sentence message congratulating ${firstName} by name and asking one curious, practical question about what clicked or what they tackled today. Return plain text only.`
+        `${firstName} just finished a ${durationMinutes}-minute focus session on "${journeyName}" in this group (bringing ${firstName}'s total to ${hoursLabel} spent on this journey!). Write a short, warm 1-2 sentence update in the group celebrating ${firstName}, mentioning the ${hoursLabel} total time logged so far, and asking one curious question about what they accomplished. Return plain text only.`
       );
 
-      const reply = await geminiService.generateText({
+      let reply = await geminiService.generateText({
         systemInstruction: SYSTEM_PERSONA,
         prompt,
         temperature: 0.8,
-        maxOutputTokens: 160,
+        maxOutputTokens: 170,
       });
 
-      if (!reply) return;
+      if (!reply) {
+        reply = `Strong focus session, ${firstName}! That's now ${hoursLabel} logged on "${journeyName}" — what was your biggest takeaway today?`;
+      }
 
       await this.postCoachMessage(groupId, ctx.groupName, reply);
     } catch (error) {
@@ -469,7 +477,6 @@ class AiCoachService {
 
     const coach = await this.ensureCoachUser();
     const groups = await prisma.accountabilityGroup.findMany({
-      where: { isPublic: true },
       include: {
         members: {
           include: {
@@ -765,7 +772,7 @@ class AiCoachService {
 
     const groupJourneyIds = groupJourneys.map((j) => j.id);
 
-    const [recentSessions, recentUpdates] = await Promise.all([
+    const [recentSessions, allCompletedSessions, recentUpdates] = await Promise.all([
       groupJourneyIds.length > 0
         ? prisma.session.findMany({
             where: {
@@ -774,6 +781,19 @@ class AiCoachService {
               status: { in: ['COMPLETED', 'MISSED'] },
             },
             select: { userId: true, status: true },
+          })
+        : Promise.resolve([]),
+      groupJourneyIds.length > 0
+        ? prisma.session.findMany({
+            where: {
+              journeyId: { in: groupJourneyIds },
+              status: 'COMPLETED',
+            },
+            select: {
+              userId: true,
+              actualDurationMinutes: true,
+              plannedDurationMinutes: true,
+            },
           })
         : Promise.resolve([]),
       groupJourneyIds.length > 0
@@ -810,6 +830,12 @@ class AiCoachService {
       const userSessions = recentSessions.filter((s) => s.userId === u.id);
       const completedSessions7d = userSessions.filter((s) => s.status === 'COMPLETED').length;
       const missedSessions7d = userSessions.filter((s) => s.status === 'MISSED').length;
+      const totalFocusMinutes = allCompletedSessions
+        .filter((s) => s.userId === u.id)
+        .reduce(
+          (acc, s) => acc + (s.actualDurationMinutes ?? s.plannedDurationMinutes ?? 0),
+          0
+        );
       const updates = recentUpdates
         .filter((up) => up.userId === u.id)
         .slice(0, 2)
@@ -847,6 +873,7 @@ class AiCoachService {
         currentWeek,
         completedSessions7d,
         missedSessions7d,
+        totalFocusMinutes,
         recentUpdates: updates,
       };
     });
@@ -929,6 +956,13 @@ class AiCoachService {
       const parts = [
         `- ${m.firstName}`,
         m.groupJourneyName ? `journey in this group: "${m.groupJourneyName}" (Week ${m.currentWeek ?? 1})` : null,
+        m.totalFocusMinutes > 0
+          ? `total time logged: ${
+              m.totalFocusMinutes >= 60
+                ? `${(m.totalFocusMinutes / 60).toFixed(1).replace(/\.0$/, '')} hrs`
+                : `${m.totalFocusMinutes} mins`
+            }`
+          : null,
         m.completedSessions7d > 0 || m.missedSessions7d > 0
           ? `7d sessions: ${m.completedSessions7d} completed, ${m.missedSessions7d} missed`
           : null,

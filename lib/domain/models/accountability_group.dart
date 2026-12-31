@@ -13,6 +13,7 @@ class AccountabilityGroup {
     required this.sampleHealthScore,
     required this.members,
     this.description,
+    this.isPublic = true,
     this.isMember = true,
     this.isCurrentUserAdmin = false,
     this.messageCount = 0,
@@ -30,6 +31,7 @@ class AccountabilityGroup {
   final LeagueTier league;
   final int sampleHealthScore;
   final List<GroupMember> members;
+  final bool isPublic;
   final bool isMember;
   final bool isCurrentUserAdmin;
   final int messageCount;
@@ -57,6 +59,7 @@ class AccountabilityGroup {
       league: league,
       sampleHealthScore: sampleHealthScore,
       members: members ?? this.members,
+      isPublic: isPublic,
       isMember: isMember ?? this.isMember,
       isCurrentUserAdmin: isCurrentUserAdmin ?? this.isCurrentUserAdmin,
       messageCount: messageCount ?? this.messageCount,
@@ -76,6 +79,7 @@ class AccountabilityGroup {
     'league': league.name,
     'sampleHealthScore': sampleHealthScore,
     'members': members.map((m) => m.toJson()).toList(),
+    'isPublic': isPublic,
     'isMember': isMember,
     'isCurrentUserAdmin': isCurrentUserAdmin,
     'messageCount': messageCount,
@@ -95,6 +99,7 @@ class AccountabilityGroup {
         members: (json['members'] as List<dynamic>? ?? [])
             .map((e) => GroupMember.fromJson(e as Map<String, dynamic>))
             .toList(),
+        isPublic: json['isPublic'] as bool? ?? true,
         isMember: json['isMember'] as bool? ?? true,
         isCurrentUserAdmin: json['isCurrentUserAdmin'] as bool? ?? false,
         messageCount: json['messageCount'] as int? ?? 0,

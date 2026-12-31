@@ -18,6 +18,7 @@ groupsRouter.use(authenticate);
 
 groupsRouter.post('/', validateBody(createGroupSchema), groupsController.createGroup);
 groupsRouter.get('/my', groupsController.getMyGroup);
+groupsRouter.get('/my-groups', groupsController.getMyGroups);
 groupsRouter.get('/discover', groupsController.discover);
 groupsRouter.get('/tasks/my', groupsController.getMyAssignedTasks);
 groupsRouter.get('/:id', groupsController.getDetails);

@@ -96,6 +96,7 @@ export class GroupsService {
       input.category ??
       inferCategoryFromText(`${cleanName} ${cleanDescription ?? ''}`);
 
+    const isPublic = input.isPublic ?? true;
     const created = await prisma.accountabilityGroup.create({
       data: {
         name: cleanName,
@@ -104,7 +105,7 @@ export class GroupsService {
         league: 'FOUNDATION',
         healthScore: 100,
         maxMembers: 30,
-        isPublic: true,
+        isPublic,
       },
     });
 
@@ -343,6 +344,39 @@ export class GroupsService {
     return null;
   }
 
+  /**
+   * Lists ALL groups the user belongs to (both public and private) so they can
+   * choose which group to share journey updates to or switch between groups.
+   */
+  async getMyGroups(userId: string) {
+    const memberships = await prisma.groupMember.findMany({
+      where: { userId },
+      orderBy: { joinedAt: 'desc' },
+      include: {
+        group: {
+          include: {
+            _count: { select: { members: true, messages: true, feed: true } },
+          },
+        },
+      },
+    });
+
+    return memberships.map((m) => ({
+      id: m.group.id,
+      name: m.group.name,
+      description: m.group.description,
+      category: m.group.category,
+      league: m.group.league,
+      healthScore: m.group.healthScore,
+      isPublic: m.group.isPublic,
+      memberCount: m.group._count.members,
+      messageCount: m.group._count.messages,
+      activityCount: m.group._count.feed,
+      isMember: true,
+      isCurrentUserAdmin: m.role === 'LEADER',
+    }));
+  }
+
   async discoverGroups(
     userId: string,
     options?: { category?: JourneyCategory; search?: string }
@@ -565,6 +599,7 @@ export class GroupsService {
       messageCount: group._count.messages,
       activityCount: group._count.feed,
       taskCount: group._count.tasks,
+      isPublic: group.isPublic,
       isMember,
       isCurrentUserAdmin,
       members: group.members.map((m) => ({

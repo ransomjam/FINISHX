@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 import '../theme/finishx_colors.dart';
 import '../theme/finishx_typography.dart';
 
-/// Official FinishX Symbol & Wordmark.
+/// Official FinishX Wordmark & Emblem.
 ///
-/// Uses the official FinishX gradient emerald-to-mint arrow X mark
-/// (`assets/images/finishx_logo.png`) globally across the application.
+/// Renders crisp "Finish" followed directly by the relatively large official
+/// FinishX arrow-X logo as the "X" itself.
 class FinishXLogo extends StatelessWidget {
   const FinishXLogo({
     super.key,
     this.symbolSize = 36,
-    this.fontSize = 24,
+    this.fontSize = 26,
     this.showWordmark = true,
     this.showTagline = false,
-    this.onDarkBackground = false,
+    this.onDarkBackground = true,
     this.axis = Axis.horizontal,
   });
 
@@ -26,81 +26,61 @@ class FinishXLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final symbol = FinishXSymbol(size: symbolSize, inverted: onDarkBackground);
-
-    if (!showWordmark) return symbol;
+    if (!showWordmark) {
+      return FinishXSymbol(size: symbolSize, inverted: onDarkBackground);
+    }
 
     final primaryTextColor = onDarkBackground
-        ? FinishXColors.pureSurface
+        ? Colors.white
         : FinishXColors.forestInk;
-    final accentColor = onDarkBackground
-        ? FinishXColors.kineticMint
-        : FinishXColors.deepSpruce;
+    // Make the arrow-X logo prominently larger than the "Finish" text so it acts as the X
+    final double xLogoSize = (fontSize * 1.65).clamp(symbolSize, 96.0);
 
-    final wordmark = Column(
+    final wordmarkRow = Row(
       mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: axis == Axis.vertical
-          ? CrossAxisAlignment.center
-          : CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        RichText(
-          text: TextSpan(
-            style: TextStyle(
-              fontFamily: FinishXTypography.headingFont,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
-              height: 1.05,
-              color: primaryTextColor,
-            ),
-            children: [
-              const TextSpan(text: 'Finish'),
-              TextSpan(
-                text: 'X',
-                style: TextStyle(
-                  color: onDarkBackground
-                      ? FinishXColors.kineticMint
-                      : accentColor,
-                ),
-              ),
-            ],
+        Text(
+          'Finish',
+          style: TextStyle(
+            fontFamily: FinishXTypography.headingFont,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.9,
+            height: 1.0,
+            color: primaryTextColor,
           ),
         ),
-        if (showTagline) ...[
-          const SizedBox(height: 4),
-          Text(
-            'ONE JOURNEY. FULL FOCUS.',
-            style: TextStyle(
-              fontFamily: FinishXTypography.bodyFont,
-              fontSize: (fontSize * 0.42).clamp(9.5, 12.0),
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.6,
-              color: onDarkBackground
-                  ? FinishXColors.softSage.withValues(alpha: 0.85)
-                  : FinishXColors.carbonSecondary,
-            ),
-          ),
-        ],
+        const SizedBox(width: 2),
+        Transform.translate(
+          offset: Offset(0, -fontSize * 0.06),
+          child: FinishXSymbol(size: xLogoSize, inverted: onDarkBackground),
+        ),
       ],
     );
 
-    if (axis == Axis.vertical) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          symbol,
-          SizedBox(height: symbolSize * 0.24),
-          wordmark,
-        ],
-      );
+    if (!showTagline) {
+      return wordmarkRow;
     }
 
-    return Row(
+    return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        symbol,
-        SizedBox(width: symbolSize * 0.26),
-        wordmark,
+        wordmarkRow,
+        const SizedBox(height: 8),
+        Text(
+          'ONE JOURNEY. FULL FOCUS.',
+          style: TextStyle(
+            fontFamily: FinishXTypography.bodyFont,
+            fontSize: (fontSize * 0.38).clamp(10.0, 12.5),
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.8,
+            color: onDarkBackground
+                ? Colors.white.withValues(alpha: 0.72)
+                : FinishXColors.carbonSecondary,
+          ),
+        ),
       ],
     );
   }
@@ -143,9 +123,7 @@ class FinishXSymbol extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: inverted
-            ? const Color(0xFF09221C)
-            : FinishXColors.forestInk,
+        color: inverted ? const Color(0xFF09221C) : FinishXColors.forestInk,
         borderRadius: BorderRadius.circular(size * 0.26),
         border: Border.all(
           color: FinishXColors.kineticMint.withValues(alpha: 0.35),

@@ -300,6 +300,7 @@ class _AccountabilityGroupScreenState
 
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0A201C),
       shape: const RoundedRectangleBorder(
@@ -360,7 +361,7 @@ class _AccountabilityGroupScreenState
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'} · Public',
+                                  '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'} · ${group.isPublic ? 'Public' : 'Private'}',
                                   style: const TextStyle(
                                     fontSize: 12.5,
                                     color: Color(0xFFA8C1B8),
@@ -859,6 +860,7 @@ class _AccountabilityGroupScreenState
 
     await showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0A201C),
       shape: const RoundedRectangleBorder(
@@ -1428,10 +1430,12 @@ class _AccountabilityGroupScreenState
     final descCtrl = TextEditingController();
     final membersCtrl = TextEditingController();
     JourneyCategory? selectedCategory;
+    bool isPublic = true;
     bool isCreating = false;
 
     final created = await showModalBottomSheet<AccountabilityGroup>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0A201C),
       shape: const RoundedRectangleBorder(
@@ -1440,7 +1444,7 @@ class _AccountabilityGroupScreenState
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheetState) {
-            return Padding(
+            return SingleChildScrollView(
               padding: EdgeInsets.only(
                 left: 20,
                 right: 20,
@@ -1463,7 +1467,7 @@ class _AccountabilityGroupScreenState
                   ),
                   const SizedBox(height: 14),
                   const Text(
-                    'Create Public Group',
+                    'Create Group',
                     style: TextStyle(
                       fontFamily: FinishXTypography.headingFont,
                       fontSize: 19,
@@ -1471,7 +1475,107 @@ class _AccountabilityGroupScreenState
                       color: Colors.white,
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
+                  // Public / Private visibility selector
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: FinishXColors.cardSurface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: FinishXColors.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setSheetState(() => isPublic = true),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              decoration: BoxDecoration(
+                                color: isPublic
+                                    ? FinishXColors.kineticMint
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.public_rounded,
+                                    size: 16,
+                                    color: isPublic
+                                        ? const Color(0xFF061C19)
+                                        : FinishXColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Public',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: isPublic
+                                          ? const Color(0xFF061C19)
+                                          : FinishXColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => setSheetState(() => isPublic = false),
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              decoration: BoxDecoration(
+                                color: !isPublic
+                                    ? FinishXColors.kineticMint
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    Icons.lock_outline_rounded,
+                                    size: 16,
+                                    color: !isPublic
+                                        ? const Color(0xFF061C19)
+                                        : FinishXColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'Private',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: !isPublic
+                                          ? const Color(0xFF061C19)
+                                          : FinishXColors.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    isPublic
+                        ? 'Anyone can discover and join this group.'
+                        : 'Only people you add can see and join this group.',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: FinishXColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: nameCtrl,
                     autofocus: true,
@@ -1548,7 +1652,9 @@ class _AccountabilityGroupScreenState
                   ),
                   const SizedBox(height: 16),
                   FinishXPrimaryButton(
-                    label: 'Create Public Group',
+                    label: isPublic
+                        ? 'Create Public Group'
+                        : 'Create Private Group',
                     useMintFill: true,
                     isLoading: isCreating,
                     onPressed: () async {
@@ -1569,6 +1675,7 @@ class _AccountabilityGroupScreenState
                                   ? null
                                   : descCtrl.text.trim(),
                               category: selectedCategory,
+                              isPublic: isPublic,
                               memberIdentifiers: invites.isEmpty
                                   ? null
                                   : invites,
@@ -1599,7 +1706,13 @@ class _AccountabilityGroupScreenState
     if (created != null && mounted) {
       setState(() => _spaceIndex = 0);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('${created.name} is now live & public')),
+        SnackBar(
+          content: Text(
+            created.isPublic
+                ? '${created.name} is now live & public'
+                : '${created.name} created (Private)',
+          ),
+        ),
       );
       // Pull FinishX Coach's welcome / goal question right into chat
       _coachFollowUpTimer?.cancel();
@@ -1613,6 +1726,7 @@ class _AccountabilityGroupScreenState
   Future<void> _openGroupPreviewSheet(AccountabilityGroup summary) async {
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       isScrollControlled: true,
       backgroundColor: const Color(0xFF0A201C),
       shape: const RoundedRectangleBorder(

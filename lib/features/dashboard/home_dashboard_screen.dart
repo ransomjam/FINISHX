@@ -12,6 +12,7 @@ import '../../core/utils/date_time_utils.dart';
 import '../../core/widgets/finishx_card.dart';
 import '../../core/widgets/finishx_empty_state.dart';
 import '../../core/widgets/finishx_user_avatar.dart';
+import '../../domain/enums/app_enums.dart';
 import '../courses/widgets/course_grid_card.dart';
 import 'widgets/assigned_tasks_card.dart';
 import 'widgets/dashboard_cards.dart';
@@ -391,6 +392,12 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                         ),
                         weeklyCompleted: weeklyMetrics?.completedThisWeek ?? 0,
                         weeklyTarget: weeklyMetrics?.targetThisWeek ?? 3,
+                        totalMinutesSpent: workspace.sessions
+                            .where((s) => s.status == SessionStatus.completed)
+                            .fold<int>(
+                              0,
+                              (acc, s) => acc + s.durationMinutes,
+                            ),
                         consistencyPercentage:
                             consistencyMetrics.consistencyPercentage,
                         daysLeft: daysLeft,

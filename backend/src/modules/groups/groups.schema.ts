@@ -24,6 +24,7 @@ export const createGroupSchema = z.object({
     .max(80, 'Group name is too long'),
   description: z.string().trim().max(300).optional(),
   category: journeyCategoryEnum.optional(),
+  isPublic: z.boolean().optional().default(true),
   memberIdentifiers: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
 });
 

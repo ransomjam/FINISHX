@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/theme/finishx_colors.dart';
 import '../../core/theme/finishx_typography.dart';
+import '../../domain/models/session.dart';
+import '../providers/app_providers.dart';
 
 /// Custom floating glass bottom navigation shell matching the Stitch screens:
 /// 1. Home
@@ -10,17 +15,31 @@ import '../../core/theme/finishx_typography.dart';
 ///    [+] Center Quick-Action Button
 /// 3. Group
 /// 4. Archive
-class FinishXShellScaffold extends StatelessWidget {
+class FinishXShellScaffold extends ConsumerWidget {
   const FinishXShellScaffold({super.key, required this.navigationShell});
 
   final StatefulNavigationShell navigationShell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final workspace = ref.watch(journeyWorkspaceProvider);
+    final activeSession = workspace.activeInProgressSession;
+    final journeyName = workspace.openJourney?.name ?? 'Focus Session';
+
     return Scaffold(
       backgroundColor: const Color(0xFF061C19),
       extendBody: true,
-      body: navigationShell,
+      body: Column(
+        children: [
+          if (activeSession != null)
+            _MinimizedFocusTopBar(
+              session: activeSession,
+              journeyName: journeyName,
+              onTap: () => context.push('/focus'),
+            ),
+          Expanded(child: navigationShell),
+        ],
+      ),
       bottomNavigationBar: FinishXFloatingBottomDock(
         currentIndex: navigationShell.currentIndex,
         onSelectTab: (index) {
@@ -29,6 +48,125 @@ class FinishXShellScaffold extends StatelessWidget {
             initialLocation: index == navigationShell.currentIndex,
           );
         },
+      ),
+    );
+  }
+}
+
+class _MinimizedFocusTopBar extends StatefulWidget {
+  const _MinimizedFocusTopBar({
+    required this.session,
+    required this.journeyName,
+    required this.onTap,
+  });
+
+  final Session session;
+  final String journeyName;
+  final VoidCallback onTap;
+
+  @override
+  State<_MinimizedFocusTopBar> createState() => _MinimizedFocusTopBarState();
+}
+
+class _MinimizedFocusTopBarState extends State<_MinimizedFocusTopBar> {
+  Timer? _ticker;
+
+  @override
+  void initState() {
+    super.initState();
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _ticker?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final startedAt = widget.session.startedAt ?? DateTime.now();
+    final totalSecs = widget.session.durationMinutes.clamp(5, 240) * 60;
+    final elapsedSecs = DateTime.now().difference(startedAt).inSeconds;
+    final remSecs = (totalSecs - elapsedSecs).clamp(0, totalSecs);
+    final mins = (remSecs ~/ 60).toString().padLeft(2, '0');
+    final secs = (remSecs % 60).toString().padLeft(2, '0');
+    final timeLabel = remSecs > 0 ? '$mins:$secs left' : 'Complete';
+
+    return Material(
+      color: const Color(0xFF0D2E27),
+      child: SafeArea(
+        bottom: false,
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: FinishXColors.kineticMint.withValues(alpha: 0.35),
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: const BoxDecoration(
+                    color: FinishXColors.kineticMint,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Focusing · ${widget.journeyName}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: FinishXTypography.headingFont,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  timeLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: FinishXColors.kineticMint,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: FinishXColors.kineticMint,
+                    borderRadius: BorderRadius.circular(99),
+                  ),
+                  child: const Text(
+                    'Open',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF061C19),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -70,6 +208,7 @@ class FinishXFloatingBottomDock extends StatelessWidget {
   void _showQuickActionsSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
+      useRootNavigator: true,
       backgroundColor: const Color(0xFF0D2622),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),

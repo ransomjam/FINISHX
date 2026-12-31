@@ -296,6 +296,7 @@ class GroupCommunityState {
     required this.messages,
     this.tasks = const [],
     this.myAssignedTasks = const [],
+    this.myGroups = const [],
     this.discoveredGroups = const [],
     this.isRefreshing = false,
     this.isDiscoverLoading = false,
@@ -306,6 +307,7 @@ class GroupCommunityState {
   final List<GroupMessage> messages;
   final List<GroupTask> tasks;
   final List<GroupTask> myAssignedTasks;
+  final List<AccountabilityGroup> myGroups;
   final List<AccountabilityGroup> discoveredGroups;
   final bool isRefreshing;
   final bool isDiscoverLoading;
@@ -317,6 +319,7 @@ class GroupCommunityState {
     List<GroupMessage>? messages,
     List<GroupTask>? tasks,
     List<GroupTask>? myAssignedTasks,
+    List<AccountabilityGroup>? myGroups,
     List<AccountabilityGroup>? discoveredGroups,
     bool? isRefreshing,
     bool? isDiscoverLoading,
@@ -327,6 +330,7 @@ class GroupCommunityState {
       messages: messages ?? this.messages,
       tasks: tasks ?? this.tasks,
       myAssignedTasks: myAssignedTasks ?? this.myAssignedTasks,
+      myGroups: myGroups ?? this.myGroups,
       discoveredGroups: discoveredGroups ?? this.discoveredGroups,
       isRefreshing: isRefreshing ?? this.isRefreshing,
       isDiscoverLoading: isDiscoverLoading ?? this.isDiscoverLoading,
@@ -391,6 +395,17 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       state = state.copyWith(myAssignedTasks: myTasks);
     } catch (_) {
       // Keep cached tasks
+    }
+  }
+
+  Future<void> loadMyGroups() async {
+    try {
+      final list = await _repo.fetchMyGroups();
+      state = state.copyWith(myGroups: list);
+    } catch (_) {
+      if (state.myGroups.isEmpty && state.group != null) {
+        state = state.copyWith(myGroups: [state.group!]);
+      }
     }
   }
 
@@ -507,6 +522,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     required String name,
     String? description,
     JourneyCategory? category,
+    bool isPublic = true,
     List<String>? memberIdentifiers,
     required User user,
     required DateTime now,
@@ -515,19 +531,27 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       name: name,
       description: description,
       category: category,
+      isPublic: isPublic,
       memberIdentifiers: memberIdentifiers,
       user: user,
       now: now,
     );
-    final updatedDiscovered = [
+    final updatedDiscovered = isPublic
+        ? [
+            bundle.group,
+            ...state.discoveredGroups.where((g) => g.id != bundle.group.id),
+          ]
+        : state.discoveredGroups;
+    final updatedMyGroups = [
       bundle.group,
-      ...state.discoveredGroups.where((g) => g.id != bundle.group.id),
+      ...state.myGroups.where((g) => g.id != bundle.group.id),
     ];
     state = state.copyWith(
       group: bundle.group,
       feed: bundle.feed,
       messages: bundle.messages,
       tasks: bundle.tasks,
+      myGroups: updatedMyGroups,
       discoveredGroups: updatedDiscovered,
     );
     return bundle.group;
@@ -641,6 +665,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
     required FeedActivityType type,
     required String message,
     String? detailText,
+    String? targetGroupId,
     required DateTime now,
   }) async {
     final updatedFeed = await _repo.recordSystemMilestone(
@@ -648,6 +673,7 @@ class GroupController extends StateNotifier<GroupCommunityState> {
       type: type,
       message: message,
       detailText: detailText,
+      targetGroupId: targetGroupId,
       now: now,
     );
     state = state.copyWith(feed: updatedFeed);
@@ -1097,6 +1123,8 @@ class JourneyWorkspaceController
   Future<void> addJourneyUpdate({
     required String text,
     String? sessionId,
+    String? targetGroupId,
+    bool shareToGroup = true,
   }) async {
     if (text.trim().isEmpty) return;
     final now = _now();
@@ -1104,7 +1132,7 @@ class JourneyWorkspaceController
     _syncDownstream();
 
     final user = _ref.read(authControllerProvider).user;
-    if (user != null) {
+    if (user != null && shareToGroup) {
       await _ref
           .read(groupControllerProvider.notifier)
           .publishMilestone(
@@ -1112,6 +1140,7 @@ class JourneyWorkspaceController
             type: FeedActivityType.progressShared,
             message: '${user.firstName} shared progress on their journey.',
             detailText: text.trim(),
+            targetGroupId: targetGroupId,
             now: now,
           );
     }

@@ -21,6 +21,7 @@ class ActiveJourneyDashboardCard extends StatelessWidget {
     required this.progress,
     required this.weeklyCompleted,
     required this.weeklyTarget,
+    required this.totalMinutesSpent,
     required this.consistencyPercentage,
     required this.daysLeft,
     required this.onTap,
@@ -31,10 +32,21 @@ class ActiveJourneyDashboardCard extends StatelessWidget {
   final JourneyProgressSnapshot progress;
   final int weeklyCompleted;
   final int weeklyTarget;
+  final int totalMinutesSpent;
   final int consistencyPercentage;
   final int daysLeft;
   final VoidCallback onTap;
   final String? linkedCourseBadge;
+
+  String get _hoursLabel {
+    if (totalMinutesSpent <= 0) return '0h';
+    if (totalMinutesSpent < 60) return '${totalMinutesSpent}m';
+    final hrs = totalMinutesSpent / 60.0;
+    final formatted = hrs == hrs.roundToDouble()
+        ? hrs.toInt().toString()
+        : hrs.toStringAsFixed(1);
+    return '${formatted}h';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -142,6 +154,17 @@ class ActiveJourneyDashboardCard extends StatelessWidget {
                 child: _HeroStatColumn(
                   value: '$weeklyCompleted/$weeklyTarget',
                   label: 'This Week',
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 28,
+                color: Colors.white.withValues(alpha: 0.12),
+              ),
+              Expanded(
+                child: _HeroStatColumn(
+                  value: _hoursLabel,
+                  label: 'Hours',
                 ),
               ),
               Container(

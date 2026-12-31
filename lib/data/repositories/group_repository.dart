@@ -32,6 +32,7 @@ abstract interface class GroupRepository {
   List<GroupTask> getMyAssignedTasks();
 
   Future<GroupDetailsBundle?> refreshMyGroup();
+  Future<List<AccountabilityGroup>> fetchMyGroups();
   Future<List<GroupTask>> refreshMyAssignedTasks();
   Future<List<AccountabilityGroup>> discoverGroups({
     JourneyCategory? category,
@@ -52,6 +53,7 @@ abstract interface class GroupRepository {
     required String name,
     String? description,
     JourneyCategory? category,
+    bool isPublic = true,
     List<String>? memberIdentifiers,
     required User user,
     required DateTime now,
@@ -89,6 +91,7 @@ abstract interface class GroupRepository {
     required FeedActivityType type,
     required String message,
     String? detailText,
+    String? targetGroupId,
     required DateTime now,
   });
   Future<List<FeedActivity>> toggleReaction({
@@ -185,6 +188,30 @@ class HybridCloudGroupRepository implements GroupRepository {
         messages: getGroupMessages(),
         tasks: getGroupTasks(),
       );
+    }
+  }
+
+  @override
+  Future<List<AccountabilityGroup>> fetchMyGroups() async {
+    if (!_api.hasSessionTokens) {
+      final cached = getAssignedGroup();
+      return cached != null ? [cached] : const [];
+    }
+    try {
+      final res = await _api.get('/groups/my-groups', authenticated: true);
+      final rawList = res['data'] as List<dynamic>? ?? const [];
+      final groups = rawList
+          .whereType<Map<String, dynamic>>()
+          .map(_parseGroupSummary)
+          .toList();
+      if (groups.isEmpty) {
+        final cached = getAssignedGroup();
+        if (cached != null) return [cached];
+      }
+      return groups;
+    } catch (_) {
+      final cached = getAssignedGroup();
+      return cached != null ? [cached] : const [];
     }
   }
 
@@ -313,6 +340,7 @@ class HybridCloudGroupRepository implements GroupRepository {
     required String name,
     String? description,
     JourneyCategory? category,
+    bool isPublic = true,
     List<String>? memberIdentifiers,
     required User user,
     required DateTime now,
@@ -330,6 +358,7 @@ class HybridCloudGroupRepository implements GroupRepository {
           if (description != null && description.trim().isNotEmpty)
             'description': description.trim(),
           if (category != null) 'category': _toApiCategory(category),
+          'isPublic': isPublic,
           if (cleanInvites.isNotEmpty) 'memberIdentifiers': cleanInvites,
         },
         authenticated: true,
@@ -367,6 +396,7 @@ class HybridCloudGroupRepository implements GroupRepository {
           isAi: true,
         ),
       ],
+      isPublic: isPublic,
       isMember: true,
       isCurrentUserAdmin: true,
       isDemoGroup: false,
@@ -494,15 +524,19 @@ class HybridCloudGroupRepository implements GroupRepository {
     required FeedActivityType type,
     required String message,
     String? detailText,
+    String? targetGroupId,
     required DateTime now,
   }) async {
-    final group = getAssignedGroup();
-    if (group == null) return getGroupFeed();
+    final activeGroup = getAssignedGroup();
+    final resolvedGroupId = targetGroupId ?? activeGroup?.id;
+    if (resolvedGroupId == null || resolvedGroupId.isEmpty) {
+      return getGroupFeed();
+    }
 
-    if (_api.hasSessionTokens && !group.id.endsWith('_local')) {
+    if (_api.hasSessionTokens && !resolvedGroupId.endsWith('_local')) {
       try {
         final res = await _api.post(
-          '/groups/${group.id}/activities',
+          '/groups/$resolvedGroupId/activities',
           body: {
             'type': _toApiActivityType(type),
             'message': message,
@@ -514,22 +548,29 @@ class HybridCloudGroupRepository implements GroupRepository {
         final data = res['data'] as Map<String, dynamic>?;
         if (data != null) {
           final created = _parseFeedActivity(data);
-          final updated = [created, ...getGroupFeed()];
-          await _storage.writeList(
-            LocalStorageDataSource.keyFeed,
-            updated.map((e) => e.toJson()).toList(),
-          );
-          return updated;
+          if (activeGroup?.id == resolvedGroupId) {
+            final updated = [created, ...getGroupFeed()];
+            await _storage.writeList(
+              LocalStorageDataSource.keyFeed,
+              updated.map((e) => e.toJson()).toList(),
+            );
+            return updated;
+          }
+          return getGroupFeed();
         }
       } catch (_) {
         // Offline-first local fallback
       }
     }
 
+    if (activeGroup?.id != resolvedGroupId) {
+      return getGroupFeed();
+    }
+
     final current = getGroupFeed();
     final activity = FeedActivity(
       id: IdGenerator.next('feed'),
-      groupId: group.id,
+      groupId: resolvedGroupId,
       actorName: user.firstName,
       actorInitials: user.initials,
       type: type,
@@ -799,6 +840,7 @@ class HybridCloudGroupRepository implements GroupRepository {
       league: _fromApiLeague(data['league'] as String?),
       sampleHealthScore: (data['healthScore'] as int?) ?? 100,
       members: members,
+      isPublic: (data['isPublic'] as bool?) ?? true,
       isMember: (data['isMember'] as bool?) ?? true,
       isCurrentUserAdmin: isCurrentUserAdmin,
       messageCount: (data['messageCount'] as int?) ?? recentMessages.length,

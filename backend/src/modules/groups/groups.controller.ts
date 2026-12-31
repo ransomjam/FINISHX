@@ -25,6 +25,15 @@ export class GroupsController {
     }
   }
 
+  async getMyGroups(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const groups = await groupsService.getMyGroups(req.user!.userId);
+      sendSuccess(res, groups);
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async discover(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const category = req.query.category as JourneyCategory | undefined;
