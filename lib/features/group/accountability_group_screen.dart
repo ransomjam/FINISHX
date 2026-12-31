@@ -57,6 +57,9 @@ class _AccountabilityGroupScreenState
   JourneyCategory? _discoverCategory;
   bool _isSendingMessage = false;
   bool _dismissedQuickCheckIn = false;
+  String? _replyToSender;
+  String? _replyToSnippet;
+  final Set<String> _sentPromptActivityIds = <String>{};
   String? _joiningGroupId;
   Timer? _chatPollTimer;
   Timer? _coachFollowUpTimer;
@@ -98,19 +101,63 @@ class _AccountabilityGroupScreenState
     });
   }
 
-  Future<void> _sendMessage(AccountabilityGroup group, {String? overrideText}) async {
-    final text = (overrideText ?? _messageCtrl.text).trim();
-    final user = ref.read(authControllerProvider).user;
-    if (text.isEmpty || user == null || _isSendingMessage) return;
+  void _startReply({required String sender, required String snippet}) {
+    setState(() {
+      _replyToSender = sender.trim().isEmpty ? 'Member' : sender.trim();
+      _replyToSnippet = snippet.trim();
+    });
+    _messageFocus.requestFocus();
+  }
 
-    setState(() => _isSendingMessage = true);
+  void _clearReply() {
+    if (_replyToSender == null && _replyToSnippet == null) return;
+    setState(() {
+      _replyToSender = null;
+      _replyToSnippet = null;
+    });
+  }
+
+  Future<void> _sendMessage(
+    AccountabilityGroup group, {
+    String? overrideText,
+    String? replyToSender,
+    String? replyToSnippet,
+  }) async {
+    final rawText = (overrideText ?? _messageCtrl.text).trim();
+    final user = ref.read(authControllerProvider).user;
+    if (rawText.isEmpty || user == null || _isSendingMessage) return;
+
+    final effectiveReplySender =
+        replyToSender ?? (overrideText == null ? _replyToSender : null);
+    final effectiveReplySnippet =
+        replyToSnippet ?? (overrideText == null ? _replyToSnippet : null);
+
+    final wireContent =
+        (effectiveReplySender != null &&
+            effectiveReplySender.isNotEmpty &&
+            effectiveReplySnippet != null &&
+            effectiveReplySnippet.isNotEmpty)
+        ? GroupMessage.encodeReply(
+            sender: effectiveReplySender,
+            snippet: effectiveReplySnippet,
+            body: rawText,
+          )
+        : rawText;
+
+    setState(() {
+      _isSendingMessage = true;
+      if (overrideText == null) {
+        _replyToSender = null;
+        _replyToSnippet = null;
+      }
+    });
     if (overrideText == null) _messageCtrl.clear();
     try {
       await ref
           .read(groupControllerProvider.notifier)
           .sendMessage(
             groupId: group.id,
-            content: text,
+            content: wireContent,
             user: user,
             now: ref.read(clockProvider)(),
           );
@@ -1963,43 +2010,131 @@ class _AccountabilityGroupScreenState
                 : ListView.builder(
                     controller: _chatScrollCtrl,
                     physics: const AlwaysScrollableScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
                     itemCount: timeline.length,
                     itemBuilder: (context, index) {
                       final entry = timeline[index];
+                      final showDatePill =
+                          index == 0 ||
+                          !DateTimeUtils.isSameDay(
+                            timeline[index - 1].createdAt,
+                            entry.createdAt,
+                          );
+                      final dateWidget = showDatePill
+                          ? Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              child: _ChatDatePill(
+                                date: entry.createdAt,
+                                now: now,
+                              ),
+                            )
+                          : const SizedBox.shrink();
+
                       if (entry.message != null) {
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: _WhatsAppChatBubble(
-                            message: entry.message!,
-                            now: now,
-                          ),
+                        final msg = entry.message!;
+                        return Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            dateWidget,
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: _WhatsAppChatBubble(
+                                message: msg,
+                                now: now,
+                                onReply: () => _startReply(
+                                  sender: msg.isAi
+                                      ? msg.senderName
+                                      : msg.senderFirstName,
+                                  snippet: msg.displayContent,
+                                ),
+                              ),
+                            ),
+                          ],
                         );
                       }
+
                       final activity = entry.activity!;
-                      if (_isCelebrationMilestone(activity)) {
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 7),
-                          child: _AchievementCelebrationCard(
-                            activity: activity,
-                            now: now,
-                            onPrefillCongratulate: (prefilledText) {
-                              _messageCtrl.text = prefilledText;
-                              _messageCtrl.selection =
-                                  TextSelection.collapsed(
-                                    offset: prefilledText.length,
+                      final isJoin = _isJoinActivity(activity);
+                      final isCelebration = _isCelebrationMilestone(activity);
+                      final detail = activity.detailText?.trim();
+                      final actorFirst = _firstNameOf(activity.actorName);
+                      final showInlinePrompt =
+                          (isJoin || isCelebration) &&
+                          !_sentPromptActivityIds.contains(activity.id);
+
+                      return Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          dateWidget,
+                          if (isCelebration) ...[
+                            // Centered Journey Update / Session Banner (matches screenshot)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: _JourneyEventBanner(
+                                text: activity.message,
+                              ),
+                            ),
+                            // Actual update text rendered as a taggable chat bubble
+                            if (detail != null && detail.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: _WhatsAppChatBubble(
+                                  message: GroupMessage(
+                                    id: 'act_${activity.id}',
+                                    groupId: activity.groupId,
+                                    userId: activity.id,
+                                    senderName: activity.actorName,
+                                    senderFirstName: actorFirst,
+                                    content: detail,
+                                    createdAt: activity.createdAt,
+                                    isCurrentUser: false,
+                                  ),
+                                  now: now,
+                                  onReply: () => _startReply(
+                                    sender: actorFirst,
+                                    snippet: detail,
+                                  ),
+                                ),
+                              ),
+                          ] else
+                            Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: _WhatsAppSystemEventPill(
+                                activity: activity,
+                                now: now,
+                              ),
+                            ),
+                          if (showInlinePrompt)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: 2,
+                                bottom: 10,
+                              ),
+                              child: _InlinePrefilledPromptCard(
+                                key: ValueKey('prompt_${activity.id}'),
+                                activity: activity,
+                                isJoin: isJoin,
+                                onSend: (textToSend) async {
+                                  setState(
+                                    () =>
+                                        _sentPromptActivityIds.add(activity.id),
                                   );
-                              _messageFocus.requestFocus();
-                            },
-                          ),
-                        );
-                      }
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: _WhatsAppSystemEventPill(
-                          activity: activity,
-                          now: now,
-                        ),
+                                  await _sendMessage(
+                                    group,
+                                    overrideText: textToSend,
+                                    replyToSender:
+                                        (detail != null && detail.isNotEmpty)
+                                        ? actorFirst
+                                        : null,
+                                    replyToSnippet:
+                                        (detail != null && detail.isNotEmpty)
+                                        ? detail
+                                        : null,
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
                       );
                     },
                   ),
@@ -2055,6 +2190,69 @@ class _AccountabilityGroupScreenState
                       color: FinishXColors.textSecondary,
                     ),
                   ),
+                ),
+              ],
+            ),
+          ),
+
+        // WhatsApp-style Quoted Reply Preview Bar above the composer
+        if (_replyToSender != null && _replyToSnippet != null)
+          Container(
+            margin: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+            padding: const EdgeInsets.fromLTRB(10, 7, 8, 7),
+            decoration: BoxDecoration(
+              color: const Color(0xFF0B2520),
+              borderRadius: BorderRadius.circular(12),
+              border: const Border(
+                left: BorderSide(
+                  color: FinishXColors.kineticMint,
+                  width: 3.5,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _replyToSender!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: FinishXColors.kineticMint,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        _replyToSnippet!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: FinishXColors.textSecondary,
+                  ),
+                  onPressed: _clearReply,
                 ),
               ],
             ),
@@ -2285,123 +2483,292 @@ class _AccountabilityGroupScreenState
   }
 }
 
-class _WhatsAppChatBubble extends StatelessWidget {
-  const _WhatsAppChatBubble({required this.message, required this.now});
+String _formatChatClock(DateTime dt) {
+  final h = dt.hour;
+  final m = dt.minute.toString().padLeft(2, '0');
+  final suffix = h >= 12 ? 'PM' : 'AM';
+  final h12 = h % 12 == 0 ? 12 : h % 12;
+  return '$h12:$m $suffix';
+}
 
-  final GroupMessage message;
+String _firstNameOf(String name) {
+  final cleaned = name.trim();
+  if (cleaned.isEmpty) return 'Member';
+  return cleaned.split(RegExp(r'\s+')).first;
+}
+
+bool _isJoinActivity(FeedActivity activity) {
+  final lower = activity.message.toLowerCase();
+  return lower.contains(' joined ') || lower.contains('just joined');
+}
+
+class _ChatDatePill extends StatelessWidget {
+  const _ChatDatePill({required this.date, required this.now});
+
+  final DateTime date;
   final DateTime now;
 
   @override
   Widget build(BuildContext context) {
-    final isMe = message.isCurrentUser;
-    final h = message.createdAt.hour;
-    final m = message.createdAt.minute.toString().padLeft(2, '0');
-    final suffix = h >= 12 ? 'PM' : 'AM';
-    final h12 = h % 12 == 0 ? 12 : h % 12;
-    final timeStr = '$h12:$m $suffix';
+    final yesterday = now.subtract(const Duration(days: 1));
+    final label = DateTimeUtils.isSameDay(date, now)
+        ? 'Today'
+        : DateTimeUtils.isSameDay(date, yesterday)
+        ? 'Yesterday'
+        : DateTimeUtils.formatShortDate(date);
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0C231E),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: Color(0xFFA8C1B8),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.end,
-      mainAxisAlignment: isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
-      children: [
-        if (!isMe) ...[
-          message.isAi
-              ? const _CoachAvatar(radius: 15)
-              : FinishXUserAvatar(
-                  initials: message.senderInitials,
-                  avatarUrl: message.senderAvatarUrl,
-                  radius: 15,
-                ),
-          const SizedBox(width: 8),
-        ],
-        Flexible(
-          child: Container(
-            constraints: const BoxConstraints(maxWidth: 290),
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 7),
-            decoration: BoxDecoration(
-              color: isMe
-                  ? const Color(0xFF14473B)
-                  : message.isAi
-                      ? const Color(0xFF0D2A24)
-                      : const Color(0xFF0E2621),
-              borderRadius: BorderRadius.only(
-                topLeft: const Radius.circular(16),
-                topRight: const Radius.circular(16),
-                bottomLeft: Radius.circular(isMe ? 16 : 4),
-                bottomRight: Radius.circular(isMe ? 4 : 16),
-              ),
-              border: Border.all(
+class _JourneyEventBanner extends StatelessWidget {
+  const _JourneyEventBanner({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Container(
+        constraints: const BoxConstraints(maxWidth: 330),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        decoration: BoxDecoration(
+          color: const Color(0xFF0B211C),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+        child: Text(
+          text,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 12.5,
+            color: Color(0xFFD5E6DF),
+            height: 1.35,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WhatsAppChatBubble extends StatelessWidget {
+  const _WhatsAppChatBubble({
+    required this.message,
+    required this.now,
+    this.onReply,
+  });
+
+  final GroupMessage message;
+  final DateTime now;
+  final VoidCallback? onReply;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMe = message.isCurrentUser;
+    final timeStr = _formatChatClock(message.createdAt);
+    final replySender = message.replyToSender;
+    final replySnippet = message.replyToContent;
+    final bodyText = message.displayContent;
+
+    final bubble = GestureDetector(
+      onLongPress: onReply,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        mainAxisAlignment: isMe
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
+        children: [
+          if (!isMe) ...[
+            message.isAi
+                ? const _CoachAvatar(radius: 15)
+                : FinishXUserAvatar(
+                    initials: message.senderInitials,
+                    avatarUrl: message.senderAvatarUrl,
+                    radius: 15,
+                  ),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 295),
+              padding: const EdgeInsets.fromLTRB(11, 7, 11, 7),
+              decoration: BoxDecoration(
                 color: isMe
-                    ? FinishXColors.kineticMint.withValues(alpha: 0.35)
+                    ? const Color(0xFF0F4C36)
                     : message.isAi
-                        ? FinishXColors.kineticMint.withValues(alpha: 0.22)
-                        : FinishXColors.cardBorder,
+                    ? const Color(0xFF0D2A24)
+                    : const Color(0xFF122823),
+                borderRadius: BorderRadius.only(
+                  topLeft: Radius.circular(isMe ? 15 : 4),
+                  topRight: Radius.circular(isMe ? 4 : 15),
+                  bottomLeft: const Radius.circular(15),
+                  bottomRight: const Radius.circular(15),
+                ),
+                border: Border.all(
+                  color: isMe
+                      ? FinishXColors.kineticMint.withValues(alpha: 0.25)
+                      : message.isAi
+                      ? FinishXColors.kineticMint.withValues(alpha: 0.22)
+                      : Colors.white.withValues(alpha: 0.08),
+                ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (!isMe) ...[
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          message.isAi
-                              ? message.senderName
-                              : message.senderFirstName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w700,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (!isMe) ...[
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            message.isAi
+                                ? message.senderName
+                                : message.senderFirstName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: FinishXColors.kineticMint,
+                            ),
+                          ),
+                        ),
+                        if (message.isAi) ...[
+                          const SizedBox(width: 5),
+                          const _SubtleAiBadge(),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                  ],
+                  // WhatsApp Quoted Reply Box inside the bubble
+                  if (replySender != null && replySnippet != null) ...[
+                    Container(
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 6),
+                      padding: const EdgeInsets.fromLTRB(9, 5, 9, 5),
+                      decoration: BoxDecoration(
+                        color: isMe
+                            ? const Color(0xFF0A3928)
+                            : const Color(0xFF0A1D19),
+                        borderRadius: BorderRadius.circular(8),
+                        border: const Border(
+                          left: BorderSide(
                             color: FinishXColors.kineticMint,
+                            width: 3.5,
                           ),
                         ),
                       ),
-                      if (message.isAi) ...[
-                        const SizedBox(width: 5),
-                        const _SubtleAiBadge(),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                ],
-                Text(
-                  message.content,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    color: Colors.white,
-                    height: 1.35,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    Text(
-                      timeStr,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        color: Color(0xFF9BB6AE),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            replySender,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: FinishXColors.kineticMint,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            replySnippet,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: Color(0xFFD0E3DC),
+                              height: 1.25,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    if (isMe) ...[
-                      const SizedBox(width: 4),
-                      const Icon(
-                        Icons.done_all_rounded,
-                        size: 13,
-                        color: FinishXColors.kineticMint,
-                      ),
-                    ],
                   ],
-                ),
-              ],
+                  Text(
+                    bodyText,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      color: Colors.white,
+                      height: 1.35,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Align(
+                    alignment: Alignment.bottomRight,
+                    widthFactor: 1,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          timeStr,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: Color(0xFFA6C4BA),
+                          ),
+                        ),
+                        if (isMe) ...[
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.done_all_rounded,
+                            size: 13.5,
+                            color: FinishXColors.kineticMint,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
+        ],
+      ),
+    );
+
+    // Swipe right to tag & reply (just like WhatsApp)
+    if (onReply == null) return bubble;
+    return Dismissible(
+      key: ValueKey('swipe_${message.id}'),
+      direction: DismissDirection.startToEnd,
+      dismissThresholds: const {DismissDirection.startToEnd: 0.18},
+      confirmDismiss: (_) async {
+        onReply!.call();
+        return false;
+      },
+      background: const Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: EdgeInsets.only(left: 12),
+          child: Icon(
+            Icons.reply_rounded,
+            color: FinishXColors.kineticMint,
+            size: 20,
+          ),
         ),
-      ],
+      ),
+      child: bubble,
     );
   }
 }
@@ -2426,238 +2793,222 @@ bool _isCelebrationMilestone(FeedActivity activity) {
   return !isRoutineSystemNotice;
 }
 
-class _AchievementCelebrationCard extends StatelessWidget {
-  const _AchievementCelebrationCard({
+class _InlinePrefilledPromptCard extends StatefulWidget {
+  const _InlinePrefilledPromptCard({
+    super.key,
     required this.activity,
-    required this.now,
-    required this.onPrefillCongratulate,
+    required this.isJoin,
+    required this.onSend,
   });
 
   final FeedActivity activity;
-  final DateTime now;
-  final ValueChanged<String> onPrefillCongratulate;
+  final bool isJoin;
+  final Future<void> Function(String text) onSend;
 
-  String get _actorFirstName {
-    final name = activity.actorName.trim();
-    if (name.isEmpty) return 'there';
-    return name.split(RegExp(r'\s+')).first;
+  @override
+  State<_InlinePrefilledPromptCard> createState() =>
+      _InlinePrefilledPromptCardState();
+}
+
+class _InlinePrefilledPromptCardState
+    extends State<_InlinePrefilledPromptCard> {
+  late final TextEditingController _ctrl;
+  bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: _defaultPrefilledText());
   }
 
-  ({String label, IconData icon}) get _badgeMeta {
-    switch (activity.type) {
-      case FeedActivityType.sessionCompleted:
-        return (
-          label: 'SESSION COMPLETED',
-          icon: Icons.check_circle_rounded,
-        );
-      case FeedActivityType.weeklyCommitmentCompleted:
-        return (
-          label: 'WEEKLY GOAL HIT',
-          icon: Icons.workspace_premium_rounded,
-        );
-      case FeedActivityType.consistencyStreak:
-        return (
-          label: 'CONSISTENCY STREAK',
-          icon: Icons.local_fire_department_rounded,
-        );
-      case FeedActivityType.journeyCompleted:
-        return (
-          label: 'JOURNEY COMPLETE',
-          icon: Icons.verified_rounded,
-        );
-      case FeedActivityType.progressShared:
-        return (
-          label: 'JOURNEY UPDATE',
-          icon: Icons.auto_awesome_rounded,
-        );
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  String _extractJourneyTitle(String msg) {
+    final quoted = RegExp(r'"([^"]+)"').firstMatch(msg);
+    if (quoted != null) return quoted.group(1)!;
+    final onMatch = RegExp(
+      r'on\s+([^\.]+)\.?$',
+      caseSensitive: false,
+    ).firstMatch(msg);
+    if (onMatch != null) return onMatch.group(1)!.trim();
+    return '';
+  }
+
+  String _promptHeadline() {
+    final first = _firstNameOf(widget.activity.actorName);
+    if (widget.isJoin) {
+      return '$first just joined the group, welcome them to the group.';
+    }
+    final journeyTitle = _extractJourneyTitle(widget.activity.message);
+    if (widget.activity.type == FeedActivityType.sessionCompleted) {
+      return journeyTitle.isNotEmpty
+          ? '$first just finished a focus session on $journeyTitle, congratulate them on their progress.'
+          : '$first just finished a focus session, congratulate them on their progress.';
+    }
+    if (widget.activity.type == FeedActivityType.weeklyCommitmentCompleted) {
+      return '$first just hit their weekly commitment goal, congratulate them on their consistency.';
+    }
+    if (widget.activity.type == FeedActivityType.journeyCompleted) {
+      return journeyTitle.isNotEmpty
+          ? '$first just completed $journeyTitle, celebrate their finish!'
+          : '$first just completed their journey, celebrate their finish!';
+    }
+    return journeyTitle.isNotEmpty
+        ? '$first just shared progress on $journeyTitle, congratulate them on their progress.'
+        : '$first just shared a journey update, congratulate them on their progress.';
+  }
+
+  String _defaultPrefilledText() {
+    final first = _firstNameOf(widget.activity.actorName);
+    if (widget.isJoin) {
+      return 'Welcome to the group, $first! Glad to have you here. 🎉';
+    }
+    final detail = widget.activity.detailText?.trim();
+    if (detail != null && detail.isNotEmpty && detail.length <= 45) {
+      return 'Congratulations $first on "$detail"! Keep up the great work! 👏';
+    }
+    if (widget.activity.type == FeedActivityType.sessionCompleted) {
+      return 'Congratulations $first on finishing your session! Keep up the great work! 👏';
+    }
+    return 'Congratulations $first on your progress! Keep up the great work! 👏';
+  }
+
+  Future<void> _handleSend() async {
+    final text = _ctrl.text.trim();
+    if (text.isEmpty || _sending) return;
+    setState(() => _sending = true);
+    try {
+      await widget.onSend(text);
+    } finally {
+      if (mounted) setState(() => _sending = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final meta = _badgeMeta;
-    final firstName = _actorFirstName;
-    final detail = activity.detailText?.trim();
-    final isOwn = activity.isCurrentUser;
-
-    final quickCheers = <(String label, String message)>[
-      ('👏 Congrats!', 'Congrats $firstName! Well done 👏'),
-      ('🔥 Keep going!', 'Keep going $firstName! Amazing momentum 🔥'),
-      ('💪 Way to go!', 'Way to go $firstName! Stay locked in 💪'),
-      ('🎉 Big win!', 'Huge win $firstName! Celebrate this one 🎉'),
-    ];
+    final timeStr = _formatChatClock(widget.activity.createdAt);
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [Color(0xFF0E2F28), Color(0xFF09211C)],
-        ),
+        color: const Color(0xFF0A201B),
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: FinishXColors.kineticMint.withValues(alpha: 0.34),
-          width: 1.1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: FinishXColors.kineticMint.withValues(alpha: 0.06),
-            blurRadius: 14,
-            offset: const Offset(0, 4),
-          ),
-        ],
+        border: Border.all(color: Colors.white.withValues(alpha: 0.11)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Top Achievement Badge Row
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: FinishXColors.kineticMint.withValues(alpha: 0.16),
-                  borderRadius: BorderRadius.circular(99),
-                  border: Border.all(
-                    color: FinishXColors.kineticMint.withValues(alpha: 0.38),
-                  ),
+                width: 30,
+                height: 30,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF16A36E),
+                  shape: BoxShape.circle,
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      meta.icon,
-                      size: 13,
-                      color: FinishXColors.kineticMint,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      meta.label,
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: 0.7,
-                        color: FinishXColors.kineticMint,
-                      ),
-                    ),
-                  ],
+                child: const Icon(
+                  Icons.groups_rounded,
+                  size: 17,
+                  color: Colors.white,
                 ),
               ),
-              const Spacer(),
-              Text(
-                DateTimeUtils.formatRelativeDateTime(activity.createdAt, now),
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: Color(0xFF9BB6AE),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _promptHeadline(),
+                  style: const TextStyle(
+                    fontFamily: FinishXTypography.headingFont,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    height: 1.32,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(
+                  timeStr,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: Color(0xFF9BB6AE),
+                  ),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
-          // Headline + Actor Avatar
           Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FinishXUserAvatar(
-                initials: activity.actorInitials,
-                radius: 16,
-              ),
-              const SizedBox(width: 10),
               Expanded(
-                child: Text(
-                  activity.message,
-                  style: const TextStyle(
-                    fontFamily: FinishXTypography.headingFont,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                    height: 1.35,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 4,
                   ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF071713),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                    ),
+                  ),
+                  child: TextField(
+                    controller: _ctrl,
+                    minLines: 1,
+                    maxLines: 3,
+                    textCapitalization: TextCapitalization.sentences,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: Colors.white,
+                      height: 1.3,
+                    ),
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.symmetric(vertical: 6),
+                    ),
+                    onSubmitted: (_) => _handleSend(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              InkWell(
+                onTap: _sending ? null : _handleSend,
+                customBorder: const CircleBorder(),
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: const BoxDecoration(
+                    color: FinishXColors.kineticMint,
+                    shape: BoxShape.circle,
+                  ),
+                  child: _sending
+                      ? const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Color(0xFF061C19),
+                          ),
+                        )
+                      : const Icon(
+                          Icons.chevron_right_rounded,
+                          size: 24,
+                          color: Color(0xFF061C19),
+                        ),
                 ),
               ),
             ],
-          ),
-          // Highlighted Update Quote (when detailText is present)
-          if (detail != null && detail.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-              decoration: BoxDecoration(
-                color: const Color(0xFF071B17),
-                borderRadius: BorderRadius.circular(11),
-                border: const Border(
-                  left: BorderSide(
-                    color: FinishXColors.kineticMint,
-                    width: 3,
-                  ),
-                ),
-              ),
-              child: Text(
-                '“$detail”',
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  color: Color(0xFFEAF7F1),
-                  fontWeight: FontWeight.w500,
-                  height: 1.4,
-                ),
-              ),
-            ),
-          ],
-          const SizedBox(height: 11),
-          // Celebration Prompt
-          Text(
-            isOwn
-                ? 'Milestone celebrated with the group — tap to share a note:'
-                : 'Congratulate $firstName — tap to prefill & send:',
-            style: const TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFFA8C1B8),
-            ),
-          ),
-          const SizedBox(height: 8),
-          // One-tap Quick Congratulate Chips
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: quickCheers.map((cheer) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 7),
-                  child: InkWell(
-                    onTap: () => onPrefillCongratulate(cheer.$2),
-                    borderRadius: BorderRadius.circular(99),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 11,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: FinishXColors.kineticMint.withValues(
-                          alpha: 0.12,
-                        ),
-                        borderRadius: BorderRadius.circular(99),
-                        border: Border.all(
-                          color: FinishXColors.kineticMint.withValues(
-                            alpha: 0.32,
-                          ),
-                        ),
-                      ),
-                      child: Text(
-                        cheer.$1,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: FinishXColors.kineticMint,
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
           ),
         ],
       ),
@@ -2673,25 +3024,39 @@ class _WhatsAppSystemEventPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isJoin = _isJoinActivity(activity);
     return Center(
       child: Container(
-        constraints: const BoxConstraints(maxWidth: 320),
+        constraints: const BoxConstraints(maxWidth: 330),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
         decoration: BoxDecoration(
-          color: const Color(0xFF0A201C),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: FinishXColors.kineticMint.withValues(alpha: 0.14),
-          ),
+          color: const Color(0xFF0B211C),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
         ),
-        child: Text(
-          '${activity.message} · ${DateTimeUtils.formatRelativeDateTime(activity.createdAt, now)}',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 11,
-            color: Color(0xFF9BB6AE),
-            height: 1.3,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              isJoin
+                  ? Icons.person_outline_rounded
+                  : Icons.groups_outlined,
+              size: 14,
+              color: const Color(0xFFA8C1B8),
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                '${activity.message} · ${DateTimeUtils.formatRelativeDateTime(activity.createdAt, now)}',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  color: Color(0xFFC2D6CF),
+                  height: 1.3,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

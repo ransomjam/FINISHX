@@ -23,6 +23,50 @@ class GroupMessage {
   final bool isCurrentUser;
   final bool isAi;
 
+  static final RegExp _replyPrefixRegex = RegExp(
+    r'^\[\[reply:([^|\]]+)\|([^\]]*)\]\]\n?',
+  );
+
+  /// Encodes a WhatsApp-style quoted reply into a single message string so
+  /// tagged replies sync immediately across all clients without a DB migration.
+  static String encodeReply({
+    required String sender,
+    required String snippet,
+    required String body,
+  }) {
+    final cleanSender = sender
+        .replaceAll('|', ' ')
+        .replaceAll(']', '')
+        .replaceAll('\n', ' ')
+        .trim();
+    final cleanSnippet = snippet
+        .replaceAll('|', ' ')
+        .replaceAll(']', '')
+        .replaceAll('\n', ' ')
+        .trim();
+    final shortSnippet = cleanSnippet.length > 120
+        ? '${cleanSnippet.substring(0, 117)}...'
+        : cleanSnippet;
+    return '[[reply:$cleanSender|$shortSnippet]]\n${body.trim()}';
+  }
+
+  String? get replyToSender {
+    final match = _replyPrefixRegex.firstMatch(content);
+    return match?.group(1)?.trim();
+  }
+
+  String? get replyToContent {
+    final match = _replyPrefixRegex.firstMatch(content);
+    final raw = match?.group(2)?.trim();
+    return (raw == null || raw.isEmpty) ? null : raw;
+  }
+
+  String get displayContent {
+    final match = _replyPrefixRegex.firstMatch(content);
+    if (match == null) return content;
+    return content.substring(match.end).trimLeft();
+  }
+
   String get senderInitials {
     if (isAi) return 'FX';
     final parts = senderName
