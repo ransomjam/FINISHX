@@ -1148,13 +1148,17 @@ class JourneyWorkspaceController
     _syncDownstream();
 
     final user = _ref.read(authControllerProvider).user;
+    final journey = state.openJourney;
     if (user != null && shareToGroup) {
+      final headline = journey != null
+          ? '${user.firstName} shared a journey update on "${journey.name}".'
+          : '${user.firstName} shared progress on their journey.';
       await _ref
           .read(groupControllerProvider.notifier)
           .publishMilestone(
             user: user,
             type: FeedActivityType.progressShared,
-            message: '${user.firstName} shared progress on their journey.',
+            message: headline,
             detailText: text.trim(),
             targetGroupId: targetGroupId,
             now: now,

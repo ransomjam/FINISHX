@@ -1976,10 +1976,28 @@ class _AccountabilityGroupScreenState
                           ),
                         );
                       }
+                      final activity = entry.activity!;
+                      if (_isCelebrationMilestone(activity)) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: _AchievementCelebrationCard(
+                            activity: activity,
+                            now: now,
+                            onPrefillCongratulate: (prefilledText) {
+                              _messageCtrl.text = prefilledText;
+                              _messageCtrl.selection =
+                                  TextSelection.collapsed(
+                                    offset: prefilledText.length,
+                                  );
+                              _messageFocus.requestFocus();
+                            },
+                          ),
+                        );
+                      }
                       return Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: _WhatsAppSystemEventPill(
-                          activity: entry.activity!,
+                          activity: activity,
                           now: now,
                         ),
                       );
@@ -2384,6 +2402,265 @@ class _WhatsAppChatBubble extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+bool _isCelebrationMilestone(FeedActivity activity) {
+  if (activity.type == FeedActivityType.sessionCompleted ||
+      activity.type == FeedActivityType.weeklyCommitmentCompleted ||
+      activity.type == FeedActivityType.consistencyStreak ||
+      activity.type == FeedActivityType.journeyCompleted) {
+    return true;
+  }
+  if (activity.detailText != null && activity.detailText!.trim().isNotEmpty) {
+    return true;
+  }
+  final lower = activity.message.toLowerCase();
+  final isRoutineSystemNotice =
+      lower.contains(' joined ') ||
+      lower.contains(' added ') ||
+      lower.contains(' left ') ||
+      lower.contains(' created ') ||
+      lower.contains(' started tracking ');
+  return !isRoutineSystemNotice;
+}
+
+class _AchievementCelebrationCard extends StatelessWidget {
+  const _AchievementCelebrationCard({
+    required this.activity,
+    required this.now,
+    required this.onPrefillCongratulate,
+  });
+
+  final FeedActivity activity;
+  final DateTime now;
+  final ValueChanged<String> onPrefillCongratulate;
+
+  String get _actorFirstName {
+    final name = activity.actorName.trim();
+    if (name.isEmpty) return 'there';
+    return name.split(RegExp(r'\s+')).first;
+  }
+
+  ({String label, IconData icon}) get _badgeMeta {
+    switch (activity.type) {
+      case FeedActivityType.sessionCompleted:
+        return (
+          label: 'SESSION COMPLETED',
+          icon: Icons.check_circle_rounded,
+        );
+      case FeedActivityType.weeklyCommitmentCompleted:
+        return (
+          label: 'WEEKLY GOAL HIT',
+          icon: Icons.workspace_premium_rounded,
+        );
+      case FeedActivityType.consistencyStreak:
+        return (
+          label: 'CONSISTENCY STREAK',
+          icon: Icons.local_fire_department_rounded,
+        );
+      case FeedActivityType.journeyCompleted:
+        return (
+          label: 'JOURNEY COMPLETE',
+          icon: Icons.verified_rounded,
+        );
+      case FeedActivityType.progressShared:
+        return (
+          label: 'JOURNEY UPDATE',
+          icon: Icons.auto_awesome_rounded,
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final meta = _badgeMeta;
+    final firstName = _actorFirstName;
+    final detail = activity.detailText?.trim();
+    final isOwn = activity.isCurrentUser;
+
+    final quickCheers = <(String label, String message)>[
+      ('👏 Congrats!', 'Congrats $firstName! Well done 👏'),
+      ('🔥 Keep going!', 'Keep going $firstName! Amazing momentum 🔥'),
+      ('💪 Way to go!', 'Way to go $firstName! Stay locked in 💪'),
+      ('🎉 Big win!', 'Huge win $firstName! Celebrate this one 🎉'),
+    ];
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0E2F28), Color(0xFF09211C)],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: FinishXColors.kineticMint.withValues(alpha: 0.34),
+          width: 1.1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: FinishXColors.kineticMint.withValues(alpha: 0.06),
+            blurRadius: 14,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Top Achievement Badge Row
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: FinishXColors.kineticMint.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(
+                    color: FinishXColors.kineticMint.withValues(alpha: 0.38),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      meta.icon,
+                      size: 13,
+                      color: FinishXColors.kineticMint,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      meta.label,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.7,
+                        color: FinishXColors.kineticMint,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              Text(
+                DateTimeUtils.formatRelativeDateTime(activity.createdAt, now),
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: Color(0xFF9BB6AE),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Headline + Actor Avatar
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FinishXUserAvatar(
+                initials: activity.actorInitials,
+                radius: 16,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  activity.message,
+                  style: const TextStyle(
+                    fontFamily: FinishXTypography.headingFont,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          // Highlighted Update Quote (when detailText is present)
+          if (detail != null && detail.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                color: const Color(0xFF071B17),
+                borderRadius: BorderRadius.circular(11),
+                border: const Border(
+                  left: BorderSide(
+                    color: FinishXColors.kineticMint,
+                    width: 3,
+                  ),
+                ),
+              ),
+              child: Text(
+                '“$detail”',
+                style: const TextStyle(
+                  fontSize: 13.5,
+                  color: Color(0xFFEAF7F1),
+                  fontWeight: FontWeight.w500,
+                  height: 1.4,
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 11),
+          // Celebration Prompt
+          Text(
+            isOwn
+                ? 'Milestone celebrated with the group — tap to share a note:'
+                : 'Congratulate $firstName — tap to prefill & send:',
+            style: const TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFFA8C1B8),
+            ),
+          ),
+          const SizedBox(height: 8),
+          // One-tap Quick Congratulate Chips
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: quickCheers.map((cheer) {
+                return Padding(
+                  padding: const EdgeInsets.only(right: 7),
+                  child: InkWell(
+                    onTap: () => onPrefillCongratulate(cheer.$2),
+                    borderRadius: BorderRadius.circular(99),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: FinishXColors.kineticMint.withValues(
+                          alpha: 0.12,
+                        ),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(
+                          color: FinishXColors.kineticMint.withValues(
+                            alpha: 0.32,
+                          ),
+                        ),
+                      ),
+                      child: Text(
+                        cheer.$1,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: FinishXColors.kineticMint,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
