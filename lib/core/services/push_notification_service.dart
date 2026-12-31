@@ -18,11 +18,17 @@ const String kFinishXAndroidChannelName = 'FinishX Focus & Reminders';
 const String kFinishXAndroidChannelDescription =
     'High-priority session start alerts, mid-session motivation, and group updates.';
 
+const String kFinishXOngoingFocusChannelId = 'finishx_ongoing_focus';
+const String kFinishXOngoingFocusChannelName = 'Active Focus Session';
+const String kFinishXOngoingFocusChannelDescription =
+    'Persistent live focus timer in your notification bar while a session is running.';
+
 const int _kSessionStartedId = 4100;
 const int _kSessionCheckIn1Id = 4101;
 const int _kSessionCheckIn2Id = 4102;
 const int _kSessionCheckIn3Id = 4103;
 const int _kSessionCompletedId = 4104;
+const int _kOngoingFocusId = 4199;
 const int _kCatchUpReminder1Id = 4201;
 const int _kCatchUpReminder2Id = 4202;
 const int _kCatchUpReminder3Id = 4203;
@@ -90,6 +96,10 @@ class PushNotificationService {
   static final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
 
+  /// Hook registered by [appRouterProvider] so tapping the ongoing focus
+  /// notification bar widget opens the live Focus Mode gauge directly.
+  static void Function(String payload)? onNotificationTap;
+
   StreamSubscription<String>? _tokenRefreshSub;
   StreamSubscription<RemoteMessage>? _foregroundMessageSub;
 
@@ -99,7 +109,8 @@ class PushNotificationService {
           defaultTargetPlatform == TargetPlatform.iOS);
 
   /// Initializes the native OS notification plugin and registers the
-  /// high-importance Android channel `finishx_high_importance`.
+  /// high-importance Android channel `finishx_high_importance` plus the
+  /// persistent ongoing focus timer channel `finishx_ongoing_focus`.
   static Future<bool> initializeLocalNotifications() async {
     if (_localNotificationsInitialized) return true;
     if (!_isMobilePlatform) return false;
@@ -116,6 +127,12 @@ class PushNotificationService {
       );
       await _localNotifications.initialize(
         const InitializationSettings(android: androidInit, iOS: iosInit),
+        onDidReceiveNotificationResponse: (response) {
+          final payload = response.payload;
+          if (payload != null && payload.isNotEmpty) {
+            onNotificationTap?.call(payload);
+          }
+        },
       );
 
       if (defaultTargetPlatform == TargetPlatform.android) {
@@ -133,6 +150,17 @@ class PushNotificationService {
             enableVibration: true,
             enableLights: true,
             showBadge: true,
+          ),
+        );
+        await androidPlugin?.createNotificationChannel(
+          const AndroidNotificationChannel(
+            kFinishXOngoingFocusChannelId,
+            kFinishXOngoingFocusChannelName,
+            description: kFinishXOngoingFocusChannelDescription,
+            importance: Importance.low,
+            playSound: false,
+            enableVibration: false,
+            showBadge: false,
           ),
         );
         await androidPlugin?.requestNotificationsPermission();
@@ -206,7 +234,59 @@ class PushNotificationService {
     } catch (_) {}
   }
 
-  /// Fires an immediate OS push notification when a user starts a session AND
+  /// Shows a persistent, ongoing notification in the Android notification bar
+  /// (like a music player) with a live native countdown chronometer.
+  Future<void> showOngoingFocusNotification({
+    required String journeyName,
+    required DateTime endsAt,
+  }) async {
+    if (!_isMobilePlatform) return;
+    final ready = await initializeLocalNotifications();
+    if (!ready) return;
+
+    try {
+      final androidDetails = AndroidNotificationDetails(
+        kFinishXOngoingFocusChannelId,
+        kFinishXOngoingFocusChannelName,
+        channelDescription: kFinishXOngoingFocusChannelDescription,
+        icon: '@drawable/ic_stat_finishx',
+        color: _kFinishXNotificationColor,
+        colorized: true,
+        importance: Importance.low,
+        priority: Priority.low,
+        ongoing: true,
+        autoCancel: false,
+        onlyAlertOnce: true,
+        playSound: false,
+        enableVibration: false,
+        showWhen: true,
+        when: endsAt.millisecondsSinceEpoch,
+        usesChronometer: true,
+        chronometerCountDown: true,
+        subText: 'Focusing',
+        visibility: NotificationVisibility.public,
+        category: AndroidNotificationCategory.progress,
+      );
+      await _localNotifications.show(
+        _kOngoingFocusId,
+        journeyName,
+        'Focus session in progress · Tap to view',
+        NotificationDetails(android: androidDetails),
+        payload: '/focus',
+      );
+    } catch (_) {}
+  }
+
+  /// Removes the persistent ongoing Focus notification from the notification bar.
+  Future<void> cancelOngoingFocusNotification() async {
+    if (!_isMobilePlatform || !_localNotificationsInitialized) return;
+    try {
+      await _localNotifications.cancel(_kOngoingFocusId);
+    } catch (_) {}
+  }
+
+  /// Fires an immediate OS push notification when a user starts a session,
+  /// pins the live ongoing Focus timer in the notification bar, AND
   /// schedules real mid-session check-in & motivation OS push notifications.
   Future<void> notifySessionStarted({
     required String journeyName,
@@ -222,6 +302,12 @@ class PushNotificationService {
       title: 'Session Started',
       body: 'You started "$journeyName". Stay locked in — one session at a time.',
       payload: '/focus',
+    );
+
+    // 1b. Persistent ongoing Focus timer in the Android notification bar
+    await showOngoingFocusNotification(
+      journeyName: journeyName,
+      endsAt: DateTime.now().add(Duration(minutes: plannedMinutes.clamp(5, 240))),
     );
 
     // 2. Schedule mid-session check-in & motivation OS push notifications
@@ -272,8 +358,10 @@ class PushNotificationService {
     } catch (_) {}
   }
 
-  /// Cancels any pending mid-session check-ins and sends a completion push.
+  /// Cancels any pending mid-session check-ins & ongoing focus notification,
+  /// and sends a completion push.
   Future<void> notifySessionCompleted({required String journeyName}) async {
+    await cancelOngoingFocusNotification();
     await cancelSessionCheckIns();
     await showSystemPushNotification(
       id: _kSessionCompletedId,

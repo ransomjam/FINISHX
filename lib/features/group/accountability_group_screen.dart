@@ -293,11 +293,6 @@ class _AccountabilityGroupScreenState
   }
 
   Future<void> _openGroupInfoSheet(AccountabilityGroup initialGroup) async {
-    final inviteCtrl = TextEditingController();
-    bool isInviting = false;
-    String? inviteFeedback;
-    bool inviteIsError = false;
-
     await showModalBottomSheet<void>(
       context: context,
       useRootNavigator: true,
@@ -344,32 +339,99 @@ class _AccountabilityGroupScreenState
                         ),
                       ),
                       const SizedBox(height: 14),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            group.name,
+                            style: const TextStyle(
+                              fontFamily: FinishXTypography.headingFont,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'} · ${group.isPublic ? 'Public' : 'Private'}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              color: Color(0xFFA8C1B8),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (group.description != null &&
+                          group.description!.trim().isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          group.description!,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
                       Row(
                         children: [
                           Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  group.name,
-                                  style: const TextStyle(
-                                    fontFamily: FinishXTypography.headingFont,
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  '${group.category.label} · ${group.memberCount} ${group.memberCount == 1 ? 'member' : 'members'} · ${group.isPublic ? 'Public' : 'Private'}',
-                                  style: const TextStyle(
-                                    fontSize: 12.5,
-                                    color: Color(0xFFA8C1B8),
-                                  ),
-                                ),
-                              ],
+                            child: Text(
+                              'MEMBERS (${group.members.length})',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                                color: FinishXColors.kineticMint,
+                              ),
                             ),
                           ),
+                          if (_isAdminFor(group)) ...[
+                            InkWell(
+                              onTap: () {
+                                Navigator.of(ctx).pop();
+                                _openAddMemberDialog(group);
+                              },
+                              borderRadius: BorderRadius.circular(99),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: FinishXColors.kineticMint.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  borderRadius: BorderRadius.circular(99),
+                                  border: Border.all(
+                                    color: FinishXColors.kineticMint.withValues(
+                                      alpha: 0.35,
+                                    ),
+                                  ),
+                                ),
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.person_add_alt_1_outlined,
+                                      size: 14,
+                                      color: FinishXColors.kineticMint,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Add',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: FinishXColors.kineticMint,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
                           InkWell(
                             onTap: () {
                               Navigator.of(ctx).pop();
@@ -378,8 +440,8 @@ class _AccountabilityGroupScreenState
                             borderRadius: BorderRadius.circular(99),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 11,
-                                vertical: 6,
+                                horizontal: 10,
+                                vertical: 5,
                               ),
                               decoration: BoxDecoration(
                                 color: FinishXColors.kineticMint.withValues(
@@ -406,7 +468,7 @@ class _AccountabilityGroupScreenState
                                         ? 'Tasks ($pendingTasksCount)'
                                         : 'Tasks',
                                     style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 11.5,
                                       fontWeight: FontWeight.w700,
                                       color: FinishXColors.kineticMint,
                                     ),
@@ -416,153 +478,6 @@ class _AccountabilityGroupScreenState
                             ),
                           ),
                         ],
-                      ),
-                      if (group.description != null &&
-                          group.description!.trim().isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          group.description!,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: Colors.white70,
-                          ),
-                        ),
-                      ],
-                      if (_isAdminFor(group)) ...[
-                        const SizedBox(height: 14),
-                        // Admin: Add Member by email or username
-                        Row(
-                          children: [
-                            Expanded(
-                              child: TextField(
-                                controller: inviteCtrl,
-                                textInputAction: TextInputAction.done,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13.5,
-                                ),
-                                decoration: InputDecoration(
-                                  hintText: 'Add member by email or username',
-                                  hintStyle: const TextStyle(
-                                    color: FinishXColors.textMuted,
-                                    fontSize: 13,
-                                  ),
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 13,
-                                    vertical: 10,
-                                  ),
-                                  filled: true,
-                                  fillColor: FinishXColors.cardSurface,
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(
-                                      color: FinishXColors.cardBorder,
-                                    ),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: const BorderSide(
-                                      color: FinishXColors.cardBorder,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            SizedBox(
-                              height: 40,
-                              child: ElevatedButton(
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: FinishXColors.kineticMint,
-                                  foregroundColor: const Color(0xFF061C19),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                  ),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                  ),
-                                ),
-                                onPressed: isInviting
-                                    ? null
-                                    : () async {
-                                        final raw = inviteCtrl.text.trim();
-                                        if (raw.length < 2) return;
-                                        setSheetState(() {
-                                          isInviting = true;
-                                          inviteFeedback = null;
-                                        });
-                                        try {
-                                          await ref
-                                              .read(
-                                                groupControllerProvider
-                                                    .notifier,
-                                              )
-                                              .addMemberByIdentifier(
-                                                groupId: group.id,
-                                                identifier: raw,
-                                              );
-                                          inviteCtrl.clear();
-                                          setSheetState(() {
-                                            isInviting = false;
-                                            inviteIsError = false;
-                                            inviteFeedback = 'Added to group.';
-                                          });
-                                        } catch (e) {
-                                          setSheetState(() {
-                                            isInviting = false;
-                                            inviteIsError = true;
-                                            inviteFeedback = e
-                                                .toString()
-                                                .replaceFirst(
-                                                  'Exception: ',
-                                                  '',
-                                                );
-                                          });
-                                        }
-                                      },
-                                child: isInviting
-                                    ? const SizedBox(
-                                        width: 15,
-                                        height: 15,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                          color: Color(0xFF061C19),
-                                        ),
-                                      )
-                                    : const Text(
-                                        'Add',
-                                        style: TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 13,
-                                        ),
-                                      ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        if (inviteFeedback != null) ...[
-                          const SizedBox(height: 6),
-                          Text(
-                            inviteFeedback!,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: inviteIsError
-                                  ? const Color(0xFFE08D82)
-                                  : FinishXColors.kineticMint,
-                            ),
-                          ),
-                        ],
-                      ],
-                      const SizedBox(height: 14),
-                      Text(
-                        'MEMBERS (${group.members.length})',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          color: FinishXColors.kineticMint,
-                        ),
                       ),
                       const SizedBox(height: 8),
                       Expanded(
@@ -1851,78 +1766,40 @@ class _AccountabilityGroupScreenState
                         ),
                       ),
                     ),
-                    if (_spaceIndex == 0 && group != null) ...[
-                      if (_isAdminFor(group))
-                        IconButton(
-                          tooltip: 'Add Member',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => _openAddMemberDialog(group),
-                          icon: const Icon(
-                            Icons.person_add_alt_1_outlined,
-                            color: FinishXColors.kineticMint,
-                            size: 20,
+                    if (_spaceIndex == 1)
+                      InkWell(
+                        onTap: _openCreatePublicGroupSheet,
+                        borderRadius: BorderRadius.circular(99),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                            vertical: 7,
                           ),
-                        ),
-                      Builder(
-                        builder: (_) {
-                          final pending = groupState.tasks
-                              .where(
-                                (t) => t.groupId == group.id && !t.isCompleted,
-                              )
-                              .length;
-                          return IconButton(
-                            tooltip: 'Group Tasks',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () => _openGroupTasksSheet(group),
-                            icon: Badge(
-                              isLabelVisible: pending > 0,
-                              backgroundColor: FinishXColors.kineticMint,
-                              textColor: const Color(0xFF061C19),
-                              label: Text('$pending'),
-                              child: const Icon(
-                                Icons.checklist_rounded,
-                                color: Colors.white,
-                                size: 21,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                      const SizedBox(width: 2),
-                    ],
-                    InkWell(
-                      onTap: _openCreatePublicGroupSheet,
-                      borderRadius: BorderRadius.circular(99),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 13,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: FinishXColors.kineticMint,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.add_circle_outline_rounded,
-                              size: 15,
-                              color: Color(0xFF061C19),
-                            ),
-                            SizedBox(width: 5),
-                            Text(
-                              'Create',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w800,
+                          decoration: BoxDecoration(
+                            color: FinishXColors.kineticMint,
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_circle_outline_rounded,
+                                size: 15,
                                 color: Color(0xFF061C19),
                               ),
-                            ),
-                          ],
+                              SizedBox(width: 5),
+                              Text(
+                                'Create',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF061C19),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
                     const SizedBox(width: 2),
                     IconButton(
                       tooltip: 'Refresh',

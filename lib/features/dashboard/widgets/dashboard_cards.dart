@@ -398,9 +398,14 @@ class NextCommitmentHeroCard extends StatelessWidget {
               ),
               elevation: 0,
             ),
-            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            icon: Icon(
+              isInProgress
+                  ? Icons.visibility_outlined
+                  : Icons.play_arrow_rounded,
+              size: 16,
+            ),
             label: Text(
-              isInProgress ? 'Resume' : 'Start',
+              isInProgress ? 'View' : 'Start',
               style: const TextStyle(
                 fontWeight: FontWeight.w800,
                 fontSize: 12.5,

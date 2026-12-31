@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/services/push_notification_service.dart';
 import '../../features/archive/journey_archive_screen.dart';
 import '../../features/archive/journey_queue_screen.dart';
 import '../../features/auth/auth_screen.dart';
@@ -28,7 +29,7 @@ import 'finishx_shell_scaffold.dart';
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 final appRouterProvider = Provider<GoRouter>((ref) {
-  return GoRouter(
+  final router = GoRouter(
     navigatorKey: _rootNavigatorKey,
     initialLocation: '/',
     routes: [
@@ -177,4 +178,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
     ],
   );
+
+  PushNotificationService.onNotificationTap = (payload) {
+    if (payload.startsWith('/')) {
+      router.push(payload);
+    }
+  };
+
+  return router;
 });

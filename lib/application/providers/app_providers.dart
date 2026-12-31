@@ -1049,18 +1049,34 @@ class JourneyWorkspaceController
     required String sessionId,
     required int addMinutes,
   }) async {
+    final now = _now();
     final updated = await _repo.extendActiveSession(
       sessionId: sessionId,
       addMinutes: addMinutes,
-      now: _now(),
+      now: now,
     );
     _syncDownstream();
+
+    // Update the ongoing Android notification bar countdown to reflect the added time
+    final startedAt = updated.startedAt ?? now;
+    final endsAt = startedAt.add(
+      Duration(minutes: updated.durationMinutes.clamp(5, 240)),
+    );
+    _ref
+        .read(pushNotificationServiceProvider)
+        .showOngoingFocusNotification(
+          journeyName: state.openJourney?.name ?? 'Focus Session',
+          endsAt: endsAt,
+        );
     return updated;
   }
 
   Future<void> discardIncompleteSession(String sessionId) async {
     await _repo.discardIncompleteSession(sessionId: sessionId, now: _now());
     _syncDownstream();
+    final push = _ref.read(pushNotificationServiceProvider);
+    await push.cancelOngoingFocusNotification();
+    await push.cancelSessionCheckIns();
   }
 
   Future<Session> endSession(String sessionId) async {

@@ -411,6 +411,14 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                         nextSession: nextSession,
                         now: now,
                         onStartSession: () async {
+                          // If a session is already running, simply open Focus Mode
+                          // to view the live progress gauge without restarting or re-notifying.
+                          if (workspace.activeInProgressSession != null) {
+                            if (context.mounted) {
+                              context.push('/focus');
+                            }
+                            return;
+                          }
                           await ref
                               .read(journeyWorkspaceProvider.notifier)
                               .startSession(sessionId: nextSession?.id);
