@@ -329,6 +329,14 @@ class _HomeDashboardScreenState extends ConsumerState<HomeDashboardScreen> {
                       if (showMissedBanner) ...[
                         SupportiveMissedSessionBanner(
                           missedSession: unresolvedMissed,
+                          onCatchUpNow: () async {
+                            await ref
+                                .read(journeyWorkspaceProvider.notifier)
+                                .startCatchUpSession(unresolvedMissed.id);
+                            if (context.mounted) {
+                              context.push('/focus');
+                            }
+                          },
                           onResumeMyJourney: () {
                             ref
                                 .read(journeyWorkspaceProvider.notifier)

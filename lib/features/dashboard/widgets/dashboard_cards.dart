@@ -322,68 +322,67 @@ class NextCommitmentHeroCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  isInProgress ? 'Session In Progress' : 'Next Session',
-                  style: const TextStyle(
-                    fontFamily: FinishXTypography.headingFont,
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      isInProgress ? 'Session In Progress' : 'Next Session',
+                      style: const TextStyle(
+                        fontFamily: FinishXTypography.headingFont,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        isInProgress ? 'Active' : countdown,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: FinishXColors.kineticMint,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 1),
+                const SizedBox(height: 2),
                 Text(
                   scheduleLine,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     color: Color(0xFFA8C1B8),
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(width: 8),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    isInProgress ? 'Active' : countdown,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: FinishXColors.kineticMint,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ElevatedButton.icon(
-                    onPressed: onStartSession,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: FinishXColors.kineticMint,
-                      foregroundColor: const Color(0xFF061C19),
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      elevation: 0,
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded, size: 16),
-                    label: Text(
-                      isInProgress ? 'Resume' : 'Start',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12.5,
-                      ),
-                    ),
-                  ),
-                ],
+          const SizedBox(width: 10),
+          ElevatedButton.icon(
+            onPressed: onStartSession,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: FinishXColors.kineticMint,
+              foregroundColor: const Color(0xFF061C19),
+              minimumSize: const Size(0, 36),
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(99),
               ),
-            ],
+              elevation: 0,
+            ),
+            icon: const Icon(Icons.play_arrow_rounded, size: 16),
+            label: Text(
+              isInProgress ? 'Resume' : 'Start',
+              style: const TextStyle(
+                fontWeight: FontWeight.w800,
+                fontSize: 12.5,
+              ),
+            ),
           ),
         ],
       ),
@@ -391,16 +390,18 @@ class NextCommitmentHeroCard extends StatelessWidget {
   }
 }
 
-/// Supportive missed-session recovery banner
+/// Supportive missed-session recovery banner with direct Catch Up option
 class SupportiveMissedSessionBanner extends StatelessWidget {
   const SupportiveMissedSessionBanner({
     super.key,
     required this.missedSession,
     required this.onResumeMyJourney,
+    this.onCatchUpNow,
   });
 
   final Session missedSession;
   final VoidCallback onResumeMyJourney;
+  final VoidCallback? onCatchUpNow;
 
   @override
   Widget build(BuildContext context) {
@@ -433,17 +434,31 @@ class SupportiveMissedSessionBanner extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            "One missed session doesn't define your journey. The next commitment is what matters.",
+            "One missed session doesn't define your journey. You can catch up now before your next commitment.",
             style: textTheme.bodyMedium?.copyWith(
               color: FinishXColors.textPrimary,
               fontWeight: FontWeight.w500,
             ),
           ),
           const SizedBox(height: FinishXSpacing.sm),
-          FinishXSecondaryButton(
-            label: 'Resume My Journey',
-            compact: true,
-            onPressed: onResumeMyJourney,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (onCatchUpNow != null)
+                FinishXPrimaryButton(
+                  label: 'Catch Up Now',
+                  icon: Icons.bolt_rounded,
+                  useMintFill: true,
+                  compact: true,
+                  onPressed: onCatchUpNow,
+                ),
+              FinishXSecondaryButton(
+                label: 'Resume My Journey',
+                compact: true,
+                onPressed: onResumeMyJourney,
+              ),
+            ],
           ),
         ],
       ),

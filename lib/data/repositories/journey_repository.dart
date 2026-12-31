@@ -430,6 +430,48 @@ class JourneyRepository {
     return startedSession;
   }
 
+  /// Starts a catch-up session directly on a missed session so completing it
+  /// turns that missed session into `completed` and restores consistency.
+  Future<Session> startCatchUpSession({
+    required String missedSessionId,
+    required DateTime now,
+  }) async {
+    final sessions = getSessions();
+    for (final s in sessions) {
+      if (s.status == SessionStatus.inProgress) return s;
+    }
+
+    final syncStamp = _sync.stateForNewMutation();
+    Session? started;
+    final updated = sessions.map((s) {
+      if (s.id == missedSessionId && s.status == SessionStatus.missed) {
+        started = s.copyWith(
+          status: SessionStatus.inProgress,
+          startedAt: now,
+          syncState: syncStamp,
+        );
+        return started!;
+      }
+      return s;
+    }).toList();
+
+    if (started == null) {
+      return startSession(now: now);
+    }
+
+    await _storage.writeList(
+      LocalStorageDataSource.keySessions,
+      updated.map((s) => s.toJson()).toList(),
+    );
+    await _sync.enqueueMutation(
+      entityType: 'session',
+      entityId: started!.id,
+      operation: 'start_catchup',
+      now: now,
+    );
+    return started!;
+  }
+
   /// Extends an in-progress session's planned end time by [addMinutes] (e.g. +15m, +20m, +30m).
   Future<Session> extendActiveSession({
     required String sessionId,

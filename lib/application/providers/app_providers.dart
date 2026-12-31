@@ -853,8 +853,30 @@ class JourneyWorkspaceController
   }
 
   Future<void> reconcileTimeline() async {
-    await _repo.reconcileAndPersist(_now());
+    final now = _now();
+    await _repo.reconcileAndPersist(now);
     _syncDownstream();
+
+    // Schedule repeated catch-up reminders before the next session if a session was missed
+    final journey = state.openJourney;
+    if (journey != null && journey.status == JourneyStatus.active) {
+      final rules = _ref.read(journeyRulesServiceProvider);
+      final missed = rules.findUnresolvedMissedSession(state.sessions);
+      final push = _ref.read(pushNotificationServiceProvider);
+      if (missed != null) {
+        final nextSession = rules.findNextCommitmentSession(
+          state.sessions,
+          now,
+        );
+        push.scheduleMissedSessionCatchUpReminders(
+          journeyName: journey.name,
+          now: now,
+          nextSessionStart: nextSession?.plannedStartDateTime,
+        );
+      } else {
+        push.cancelMissedSessionCatchUpReminders();
+      }
+    }
   }
 
   Future<Journey> createAndSignJourney({
@@ -943,6 +965,30 @@ class JourneyWorkspaceController
         .assignForCategory(category: item.category, user: user, now: now);
     _syncDownstream();
     return journey;
+  }
+
+  Future<Session> startCatchUpSession(String missedSessionId) async {
+    final session = await _repo.startCatchUpSession(
+      missedSessionId: missedSessionId,
+      now: _now(),
+    );
+    _syncDownstream();
+
+    final journeyName = state.openJourney?.name ?? 'Catch-Up Session';
+    final plannedMinutes = session.durationMinutes.clamp(15, 180);
+    final push = _ref.read(pushNotificationServiceProvider);
+    await push.cancelMissedSessionCatchUpReminders();
+    push.notifySessionStarted(
+      journeyName: '$journeyName (Catch-Up)',
+      plannedMinutes: plannedMinutes,
+    );
+    _ref
+        .read(remoteSyncDataSourceProvider)
+        .notifySessionStartedOnServer(
+          journeyName: journeyName,
+          plannedMinutes: plannedMinutes,
+        );
+    return session;
   }
 
   Future<Session> startSession({String? sessionId}) async {

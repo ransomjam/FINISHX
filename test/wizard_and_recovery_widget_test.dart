@@ -148,10 +148,11 @@ void main() {
 
       expect(
         find.text(
-          "One missed session doesn't define your journey. The next commitment is what matters.",
+          "One missed session doesn't define your journey. You can catch up now before your next commitment.",
         ),
         findsOneWidget,
       );
+      expect(find.text('Catch Up Now'), findsOneWidget);
       expect(find.text('Resume My Journey'), findsOneWidget);
 
       await tester.tap(find.byType(Scrollable).first, warnIfMissed: false);

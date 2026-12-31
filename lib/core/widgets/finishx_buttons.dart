@@ -38,8 +38,10 @@ class FinishXPrimaryButton extends StatelessWidget {
       style: ElevatedButton.styleFrom(
         backgroundColor: bgColor,
         foregroundColor: fgColor,
-        disabledBackgroundColor: FinishXColors.cardSurfaceLight,
-        disabledForegroundColor: FinishXColors.textMuted,
+        disabledBackgroundColor: isLoading
+            ? bgColor
+            : FinishXColors.cardSurfaceLight,
+        disabledForegroundColor: isLoading ? fgColor : FinishXColors.textMuted,
         minimumSize: Size(compact ? 0 : double.infinity, compact ? 44 : 52),
         padding: EdgeInsets.symmetric(
           horizontal: compact ? FinishXSpacing.lg : FinishXSpacing.xl,
@@ -50,13 +52,32 @@ class FinishXPrimaryButton extends StatelessWidget {
         ),
       ),
       child: isLoading
-          ? SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2.2,
-                color: fgColor,
-              ),
+          ? Row(
+              mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: fgColor,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: FinishXTypography.headingFont,
+                      fontWeight: FontWeight.w700,
+                      fontSize: compact ? 14 : 15.5,
+                      color: fgColor,
+                    ),
+                  ),
+                ),
+              ],
             )
           : Row(
               mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,

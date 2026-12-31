@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -22,6 +23,10 @@ const int _kSessionCheckIn1Id = 4101;
 const int _kSessionCheckIn2Id = 4102;
 const int _kSessionCheckIn3Id = 4103;
 const int _kSessionCompletedId = 4104;
+const int _kCatchUpReminder1Id = 4201;
+const int _kCatchUpReminder2Id = 4202;
+const int _kCatchUpReminder3Id = 4203;
+const Color _kFinishXNotificationColor = Color(0xFF153B35);
 
 /// Top-level background FCM handler required by firebase_messaging.
 @pragma('vm:entry-point')
@@ -39,7 +44,7 @@ Future<void> finishXFirebaseBackgroundHandler(RemoteMessage message) async {
         final plugin = FlutterLocalNotificationsPlugin();
         await plugin.initialize(
           const InitializationSettings(
-            android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+            android: AndroidInitializationSettings('@drawable/ic_stat_finishx'),
           ),
         );
         await plugin.show(
@@ -51,6 +56,8 @@ Future<void> finishXFirebaseBackgroundHandler(RemoteMessage message) async {
               kFinishXAndroidChannelId,
               kFinishXAndroidChannelName,
               channelDescription: kFinishXAndroidChannelDescription,
+              icon: '@drawable/ic_stat_finishx',
+              color: _kFinishXNotificationColor,
               importance: Importance.max,
               priority: Priority.max,
               playSound: true,
@@ -99,7 +106,9 @@ class PushNotificationService {
 
     try {
       tzdata.initializeTimeZones();
-      const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+      const androidInit = AndroidInitializationSettings(
+        '@drawable/ic_stat_finishx',
+      );
       const iosInit = DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
@@ -159,6 +168,8 @@ class PushNotificationService {
       kFinishXAndroidChannelId,
       kFinishXAndroidChannelName,
       channelDescription: kFinishXAndroidChannelDescription,
+      icon: '@drawable/ic_stat_finishx',
+      color: _kFinishXNotificationColor,
       importance: Importance.max,
       priority: Priority.max,
       ticker: 'FinishX',
@@ -278,6 +289,84 @@ class PushNotificationService {
       await _localNotifications.cancel(_kSessionCheckIn1Id);
       await _localNotifications.cancel(_kSessionCheckIn2Id);
       await _localNotifications.cancel(_kSessionCheckIn3Id);
+    } catch (_) {}
+  }
+
+  /// Schedules up to 3 supportive catch-up push reminders between [now] and
+  /// [nextSessionStart] whenever a user misses a session.
+  Future<void> scheduleMissedSessionCatchUpReminders({
+    required String journeyName,
+    required DateTime now,
+    DateTime? nextSessionStart,
+  }) async {
+    if (!_isMobilePlatform) return;
+    final ready = await initializeLocalNotifications();
+    if (!ready) return;
+
+    try {
+      await cancelMissedSessionCatchUpReminders();
+      final tzNow = tz.TZDateTime.now(tz.local);
+      final gapMinutes = nextSessionStart != null
+          ? nextSessionStart.difference(now).inMinutes
+          : 24 * 60;
+
+      if (gapMinutes < 30) return;
+
+      // Space 3 supportive nudges cleanly before the next scheduled session
+      final offsets = <int>[
+        (gapMinutes * 0.15).round().clamp(15, 120),
+        (gapMinutes * 0.50).round().clamp(60, 12 * 60),
+        (gapMinutes - 90).clamp(90, 24 * 60),
+      ];
+
+      final messages = <(int id, int offsetMins, String title, String body)>[
+        (
+          _kCatchUpReminder1Id,
+          offsets[0],
+          'Quick catch-up available',
+          'Missed your "$journeyName" session? Tap Catch Up Now whenever you have a moment.',
+        ),
+        (
+          _kCatchUpReminder2Id,
+          offsets[1],
+          'Keep your streak alive',
+          'You still have time to catch up on "$journeyName" before your next scheduled session.',
+        ),
+        (
+          _kCatchUpReminder3Id,
+          offsets[2],
+          'Last catch-up window',
+          'Your next "$journeyName" session is coming up soon — squeeze in a quick catch-up first!',
+        ),
+      ];
+
+      int lastScheduledMin = 0;
+      for (final m in messages) {
+        if (m.$2 <= lastScheduledMin + 15 || m.$2 >= gapMinutes - 10) {
+          continue;
+        }
+        lastScheduledMin = m.$2;
+        await _localNotifications.zonedSchedule(
+          m.$1,
+          m.$3,
+          m.$4,
+          tzNow.add(Duration(minutes: m.$2)),
+          _highPriorityDetails,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          payload: '/home',
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> cancelMissedSessionCatchUpReminders() async {
+    if (!_isMobilePlatform || !_localNotificationsInitialized) return;
+    try {
+      await _localNotifications.cancel(_kCatchUpReminder1Id);
+      await _localNotifications.cancel(_kCatchUpReminder2Id);
+      await _localNotifications.cancel(_kCatchUpReminder3Id);
     } catch (_) {}
   }
 

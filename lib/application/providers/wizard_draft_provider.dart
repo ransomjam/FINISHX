@@ -287,7 +287,11 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
     if (startsToday) {
       final nextDays = Set<int>.from(state.selectedWeekdays)..add(now.weekday);
       final nextMap = Map<int, CommitmentDay>.from(state.daySchedules);
-      nextMap[now.weekday] = JourneyWizardDraft.smartTodaySlot(now);
+      // Preserve any custom time the user already picked for today
+      nextMap.putIfAbsent(
+        now.weekday,
+        () => JourneyWizardDraft.smartTodaySlot(now),
+      );
       state = state.copyWith(
         startsToday: true,
         startDate: today,
@@ -369,17 +373,28 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
       }
     } else {
       nextSet.add(weekday);
+      final reference = state.daySchedules.values.isNotEmpty
+          ? state.daySchedules.values.first
+          : null;
       nextMap.putIfAbsent(
         weekday,
-        () => weekday == now.weekday && state.startsToday
-            ? JourneyWizardDraft.smartTodaySlot(now)
-            : CommitmentDay(
+        () => reference != null
+            ? CommitmentDay(
                 weekday: weekday,
-                startHour: 19,
-                startMinute: 0,
-                endHour: 20,
-                endMinute: 0,
-              ),
+                startHour: reference.startHour,
+                startMinute: reference.startMinute,
+                endHour: reference.endHour,
+                endMinute: reference.endMinute,
+              )
+            : (weekday == now.weekday && state.startsToday
+                  ? JourneyWizardDraft.smartTodaySlot(now)
+                  : CommitmentDay(
+                      weekday: weekday,
+                      startHour: 19,
+                      startMinute: 0,
+                      endHour: 20,
+                      endMinute: 0,
+                    )),
       );
     }
     state = state.copyWith(selectedWeekdays: nextSet, daySchedules: nextMap);
@@ -402,19 +417,22 @@ class JourneyWizardController extends StateNotifier<JourneyWizardDraft> {
           endHour: 20,
           endMinute: 0,
         );
+    final prevDuration = current.durationMinutes.clamp(30, 180);
     final updatedStartHour = startHour ?? current.startHour;
     final updatedStartMinute = startMinute ?? current.startMinute;
     var updatedEndHour = endHour ?? current.endHour;
     var updatedEndMinute = endMinute ?? current.endMinute;
 
+    // When the user picks a new start time, keep their exact chosen start time
+    // and shift the end time cleanly by the session duration (default 60 min).
     if (startHour != null && endHour == null) {
       final startTotal = updatedStartHour * 60 + updatedStartMinute;
-      final endTotal = updatedEndHour * 60 + updatedEndMinute;
-      if (endTotal <= startTotal) {
-        final nextEnd = (startTotal + 60).clamp(0, 23 * 60 + 59);
-        updatedEndHour = nextEnd ~/ 60;
-        updatedEndMinute = nextEnd % 60;
-      }
+      final nextEnd = (startTotal + prevDuration).clamp(
+        startTotal + 15,
+        23 * 60 + 59,
+      );
+      updatedEndHour = nextEnd ~/ 60;
+      updatedEndMinute = nextEnd % 60;
     }
 
     nextMap[weekday] = current.copyWith(

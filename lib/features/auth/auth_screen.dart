@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -30,6 +32,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   bool _isSignInMode = false;
   bool _obscurePassword = true;
   bool _isSubmitting = false;
+  AuthProviderType? _loadingProvider;
 
   @override
   void initState() {
@@ -54,7 +57,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     String? googleIdToken,
     String? avatarUrl,
   }) async {
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _loadingProvider = provider;
+    });
     try {
       await ref
           .read(authControllerProvider.notifier)
@@ -87,12 +93,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _isSubmitting = false);
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _loadingProvider = null;
+        });
+      }
     }
   }
 
   Future<void> _signInWithGoogle() async {
-    setState(() => _isSubmitting = true);
+    setState(() {
+      _isSubmitting = true;
+      _loadingProvider = AuthProviderType.google;
+    });
     try {
       final googleSignIn = GoogleSignIn(
         scopes: const ['email', 'profile'],
@@ -104,7 +118,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       await googleSignIn.signOut().catchError((_) => null);
       final account = await googleSignIn.signIn();
       if (account == null) {
-        if (mounted) setState(() => _isSubmitting = false);
+        if (mounted) {
+          setState(() {
+            _isSubmitting = false;
+            _loadingProvider = null;
+          });
+        }
         return;
       }
       final auth = await account.authentication;
@@ -117,7 +136,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _isSubmitting = false);
+      setState(() {
+        _isSubmitting = false;
+        _loadingProvider = null;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -240,43 +262,54 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                 const SizedBox(height: FinishXSpacing.xl),
 
                 // Continue with Google (White pill)
-                _MockupAuthProviderButton(
-                  label: 'Continue with Google',
-                  isWhite: true,
-                  iconWidget: const _GoogleGIcon(),
-                  onPressed: _isSubmitting ? null : _signInWithGoogle,
-                ),
-                const SizedBox(height: 14),
+                AbsorbPointer(
+                  absorbing: _isSubmitting,
+                  child: Column(
+                    children: [
+                      _MockupAuthProviderButton(
+                        label: _loadingProvider == AuthProviderType.google
+                            ? 'Signing in with Google...'
+                            : 'Continue with Google',
+                        isWhite: true,
+                        isLoading: _loadingProvider == AuthProviderType.google,
+                        iconWidget: const _GoogleGIcon(),
+                        onPressed: _signInWithGoogle,
+                      ),
+                      const SizedBox(height: 14),
 
-                // Continue with Apple (White pill)
-                _MockupAuthProviderButton(
-                  label: 'Continue with Apple',
-                  isWhite: true,
-                  iconWidget: const Icon(
-                    Icons.apple_rounded,
-                    size: 22,
-                    color: Colors.black,
-                  ),
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => _promptProviderIdentityAndSignIn(
+                      // Continue with Apple (White pill)
+                      _MockupAuthProviderButton(
+                        label: _loadingProvider == AuthProviderType.apple
+                            ? 'Signing in with Apple...'
+                            : 'Continue with Apple',
+                        isWhite: true,
+                        isLoading: _loadingProvider == AuthProviderType.apple,
+                        iconWidget: const Icon(
+                          Icons.apple_rounded,
+                          size: 22,
+                          color: Colors.black,
+                        ),
+                        onPressed: () => _promptProviderIdentityAndSignIn(
                           AuthProviderType.apple,
                         ),
-                ),
-                const SizedBox(height: 14),
+                      ),
+                      const SizedBox(height: 14),
 
-                // Continue with Email (Dark outlined pill)
-                _MockupAuthProviderButton(
-                  label: 'Continue with Email',
-                  isWhite: false,
-                  iconWidget: const Icon(
-                    Icons.mail_outline_rounded,
-                    size: 20,
-                    color: Colors.white,
+                      // Continue with Email (Dark outlined pill)
+                      _MockupAuthProviderButton(
+                        label: 'Continue with Email',
+                        isWhite: false,
+                        isLoading: false,
+                        iconWidget: const Icon(
+                          Icons.mail_outline_rounded,
+                          size: 20,
+                          color: Colors.white,
+                        ),
+                        onPressed: () =>
+                            setState(() => _showEmailForm = !_showEmailForm),
+                      ),
+                    ],
                   ),
-                  onPressed: _isSubmitting
-                      ? null
-                      : () => setState(() => _showEmailForm = !_showEmailForm),
                 ),
 
                 if (_showEmailForm) ...[
@@ -356,19 +389,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                         ),
                         const SizedBox(height: FinishXSpacing.md),
                         FinishXPrimaryButton(
-                          label: _isSignInMode ? 'Sign In' : 'Create Account',
-                          isLoading: _isSubmitting,
+                          label: _loadingProvider == AuthProviderType.email
+                              ? (_isSignInMode
+                                    ? 'Signing in...'
+                                    : 'Creating account...')
+                              : (_isSignInMode ? 'Sign In' : 'Create Account'),
+                          isLoading: _loadingProvider == AuthProviderType.email,
                           useMintFill: true,
-                          onPressed: () {
-                            if (_formKey.currentState?.validate() == true) {
-                              _authenticateWithProvider(
-                                AuthProviderType.email,
-                                name: _nameController.text,
-                                email: _emailController.text,
-                                password: _passwordController.text,
-                              );
-                            }
-                          },
+                          onPressed: _isSubmitting
+                              ? null
+                              : () {
+                                  if (_formKey.currentState?.validate() ==
+                                      true) {
+                                    _authenticateWithProvider(
+                                      AuthProviderType.email,
+                                      name: _nameController.text,
+                                      email: _emailController.text,
+                                      password: _passwordController.text,
+                                    );
+                                  }
+                                },
                         ),
                       ],
                     ),
@@ -428,20 +468,26 @@ class _MockupAuthProviderButton extends StatelessWidget {
     required this.isWhite,
     required this.iconWidget,
     required this.onPressed,
+    this.isLoading = false,
   });
 
   final String label;
   final bool isWhite;
   final Widget iconWidget;
   final VoidCallback? onPressed;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
+    final bg = isWhite ? Colors.white : FinishXColors.cardSurface;
+    final fg = isWhite ? Colors.black : Colors.white;
     return ElevatedButton(
       onPressed: onPressed,
       style: ElevatedButton.styleFrom(
-        backgroundColor: isWhite ? Colors.white : FinishXColors.cardSurface,
-        foregroundColor: isWhite ? Colors.black : Colors.white,
+        backgroundColor: bg,
+        foregroundColor: fg,
+        disabledBackgroundColor: bg,
+        disabledForegroundColor: fg,
         side: isWhite
             ? null
             : const BorderSide(color: FinishXColors.cardBorder, width: 1.2),
@@ -454,14 +500,26 @@ class _MockupAuthProviderButton extends StatelessWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          iconWidget,
+          if (isLoading)
+            SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.2,
+                color: isWhite
+                    ? FinishXColors.forestInk
+                    : FinishXColors.kineticMint,
+              ),
+            )
+          else
+            iconWidget,
           const SizedBox(width: 12),
           Text(
             label,
             style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
-              color: isWhite ? Colors.black : Colors.white,
+              color: fg,
             ),
           ),
         ],
@@ -470,28 +528,82 @@ class _MockupAuthProviderButton extends StatelessWidget {
   }
 }
 
+/// Official 4-color Google "G" sign-in mark.
 class _GoogleGIcon extends StatelessWidget {
   const _GoogleGIcon();
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 22,
-      height: 22,
-      alignment: Alignment.center,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
-      ),
-      child: const Text(
-        'G',
-        style: TextStyle(
-          color: Color(0xFF4285F4),
-          fontWeight: FontWeight.w900,
-          fontSize: 16,
-          height: 1.0,
-        ),
-      ),
+    return SizedBox(
+      width: 20,
+      height: 20,
+      child: CustomPaint(painter: _GoogleGPainter()),
     );
   }
+}
+
+class _GoogleGPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final strokeWidth = size.width * 0.21;
+    final radius = (size.width - strokeWidth) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    Paint arcPaint(Color color) => Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.butt;
+
+    // Red top arc (-142 deg to -42 deg)
+    canvas.drawArc(
+      rect,
+      -142 * math.pi / 180,
+      100 * math.pi / 180,
+      false,
+      arcPaint(const Color(0xFFEA4335)),
+    );
+    // Yellow left arc (142 deg to 218 deg)
+    canvas.drawArc(
+      rect,
+      142 * math.pi / 180,
+      78 * math.pi / 180,
+      false,
+      arcPaint(const Color(0xFFFBBC05)),
+    );
+    // Green bottom arc (40 deg to 144 deg)
+    canvas.drawArc(
+      rect,
+      40 * math.pi / 180,
+      104 * math.pi / 180,
+      false,
+      arcPaint(const Color(0xFF34A853)),
+    );
+    // Blue right-bottom arc (-8 deg to 42 deg)
+    canvas.drawArc(
+      rect,
+      -8 * math.pi / 180,
+      50 * math.pi / 180,
+      false,
+      arcPaint(const Color(0xFF4285F4)),
+    );
+
+    // Blue horizontal crossbar of the "G"
+    final barPaint = Paint()
+      ..color = const Color(0xFF4285F4)
+      ..style = PaintingStyle.fill;
+    canvas.drawRect(
+      Rect.fromLTWH(
+        center.dx - strokeWidth * 0.05,
+        center.dy - strokeWidth / 2,
+        radius + strokeWidth * 0.52,
+        strokeWidth,
+      ),
+      barPaint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
