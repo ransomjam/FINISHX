@@ -23,6 +23,7 @@ import { archiveRouter } from './modules/archive/archive.routes';
 import { queueRouter } from './modules/queue/queue.routes';
 import { notificationsRouter } from './modules/notifications/notifications.routes';
 import { coursesRouter } from './modules/courses/courses.routes';
+import { legalRouter } from './modules/legal/legal.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -54,6 +55,9 @@ export function createApp(): Express {
       res.status(503).json({ status: 'not_ready', database: 'disconnected' });
     }
   });
+
+  // Public legal & Play Store compliance pages (/privacy, /delete-account)
+  app.use('/', legalRouter);
 
   // Swagger Documentation
   app.use('/api/v1/docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
