@@ -2058,9 +2058,18 @@ class _AccountabilityGroupScreenState
                       final isCelebration = _isCelebrationMilestone(activity);
                       final detail = activity.detailText?.trim();
                       final actorFirst = _firstNameOf(activity.actorName);
+                      // Never ask someone to congratulate or welcome themselves!
                       final showInlinePrompt =
+                          !activity.isCurrentUser &&
                           (isJoin || isCelebration) &&
                           !_sentPromptActivityIds.contains(activity.id);
+
+                      final bannerText = activity.isCurrentUser
+                          ? activity.message.replaceFirst(
+                              RegExp('^${RegExp.escape(actorFirst)}\\b'),
+                              'You',
+                            )
+                          : activity.message;
 
                       return Column(
                         mainAxisSize: MainAxisSize.min,
@@ -2071,10 +2080,11 @@ class _AccountabilityGroupScreenState
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 6),
                               child: _JourneyEventBanner(
-                                text: activity.message,
+                                text: bannerText,
                               ),
                             ),
                             // Actual update text rendered as a taggable chat bubble
+                            // (right-aligned outgoing bubble for self, left-aligned for teammates)
                             if (detail != null && detail.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(bottom: 8),
@@ -2087,11 +2097,13 @@ class _AccountabilityGroupScreenState
                                     senderFirstName: actorFirst,
                                     content: detail,
                                     createdAt: activity.createdAt,
-                                    isCurrentUser: false,
+                                    isCurrentUser: activity.isCurrentUser,
                                   ),
                                   now: now,
                                   onReply: () => _startReply(
-                                    sender: actorFirst,
+                                    sender: activity.isCurrentUser
+                                        ? 'You'
+                                        : actorFirst,
                                     snippet: detail,
                                   ),
                                 ),

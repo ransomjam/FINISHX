@@ -87,6 +87,28 @@ function isGenericPlaceholderDescription(desc?: string | null): boolean {
   );
 }
 
+const REPLY_PREFIX_REGEX = /^\[\[reply:([^|\]]+)\|([^\]]*)\]\]\s*/;
+
+function stripReplyPrefix(content: string): string {
+  return content.replace(REPLY_PREFIX_REGEX, '').trim();
+}
+
+function encodeTaggedReply(sender: string, snippet: string, body: string): string {
+  const cleanSender = sender
+    .replace(/\|/g, ' ')
+    .replace(/\]/g, '')
+    .replace(/\n/g, ' ')
+    .trim();
+  const cleanSnippet = snippet
+    .replace(/\|/g, ' ')
+    .replace(/\]/g, '')
+    .replace(/\n/g, ' ')
+    .trim();
+  const shortSnippet =
+    cleanSnippet.length > 120 ? `${cleanSnippet.slice(0, 117)}...` : cleanSnippet;
+  return `[[reply:${cleanSender}|${shortSnippet}]]\n${body.trim()}`;
+}
+
 class AiCoachService {
   private cachedCoachId: string | null = null;
 
@@ -455,9 +477,74 @@ class AiCoachService {
         reply = `Strong focus session, ${firstName}! That's now ${hoursLabel} logged on "${journeyName}" — what was your biggest takeaway today?`;
       }
 
-      await this.postCoachMessage(groupId, ctx.groupName, reply);
+      const taggedReply = encodeTaggedReply(
+        firstName,
+        `Completed ${durationMinutes}-min focus session on ${journeyName}`,
+        reply
+      );
+
+      await this.postCoachMessage(groupId, ctx.groupName, taggedReply, userId);
     } catch (error) {
       logger.warn(`FinishX Coach onSessionCompleted error in group ${groupId}:`, error);
+    }
+  }
+
+  /**
+   * Fires immediately when a human member posts a journey update or milestone activity
+   * in a group so FinishX Coach is the FIRST to tag (quote) and congratulate them.
+   */
+  async onGroupActivityCreated(
+    groupId: string,
+    actorUserId: string,
+    input: { type: string; message: string; detailText?: string }
+  ): Promise<void> {
+    try {
+      const coach = await this.ensureCoachUser();
+      if (actorUserId === coach.id) return;
+
+      const lowerMsg = input.message.toLowerCase();
+      const isRoutineNotice =
+        lowerMsg.includes(' joined ') ||
+        lowerMsg.includes(' added ') ||
+        lowerMsg.includes(' left ') ||
+        lowerMsg.includes(' created ') ||
+        lowerMsg.includes(' assigned ') ||
+        lowerMsg.includes(' started tracking ');
+      if (isRoutineNotice && !input.detailText?.trim()) return;
+
+      await this.ensureCoachInGroup(groupId);
+      const ctx = await this.buildGroupContext(groupId);
+      if (!ctx) return;
+
+      const member = ctx.humanMembers.find((m) => m.id === actorUserId);
+      const firstName = member?.firstName || input.message.split(/\s+/)[0] || 'teammate';
+      const detail = input.detailText?.trim();
+      const quoteSnippet = detail && detail.length > 0 ? detail : input.message;
+
+      let reply: string | null = null;
+      if (geminiService.isConfigured()) {
+        const taskInstruction = detail
+          ? `${firstName} just shared a journey update in this group: "${detail}" (${input.message}). Be the first to warmly congratulate ${firstName} in 1-2 short, genuine sentences, acknowledge specifically what they accomplished ("${detail}"), and encourage them to keep their momentum going. Return plain text only.`
+          : `${firstName} just hit a milestone in this group: "${input.message}". Be the first to warmly congratulate ${firstName} in 1-2 short, genuine sentences and encourage them to keep going. Return plain text only.`;
+
+        reply = await geminiService.generateText({
+          systemInstruction: SYSTEM_PERSONA,
+          prompt: this.formatContextPrompt(ctx, taskInstruction),
+          temperature: 0.78,
+          maxOutputTokens: 150,
+        });
+      }
+
+      if (!reply) {
+        reply = detail
+          ? `Congratulations ${firstName} on "${detail}"! Keep that awesome momentum going 👏`
+          : `Congratulations ${firstName}! Way to show up and stay consistent — keep going 👏`;
+      }
+
+      const taggedReply = encodeTaggedReply(firstName, quoteSnippet, reply);
+      await this.postCoachMessage(groupId, ctx.groupName, taggedReply, actorUserId);
+    } catch (error) {
+      logger.warn(`FinishX Coach onGroupActivityCreated error in group ${groupId}:`, error);
     }
   }
 
@@ -651,15 +738,20 @@ class AiCoachService {
   private async postCoachMessage(
     groupId: string,
     groupName: string,
-    rawContent: string
+    rawContent: string,
+    excludeUserId?: string
   ): Promise<void> {
-    const content = rawContent
+    const replyMatch = rawContent.match(/^\[\[reply:([^|\]]+)\|([^\]]*)\]\]\n?/);
+    const replyPrefix = replyMatch ? replyMatch[0].trimEnd() : null;
+    const rawBody = replyMatch ? rawContent.slice(replyMatch[0].length) : rawContent;
+    const cleanBody = rawBody
       .replace(/^["']|["']$/g, '')
       .replace(/\s+/g, ' ')
       .trim()
-      .slice(0, 600);
+      .slice(0, 500);
 
-    if (!content) return;
+    if (!cleanBody) return;
+    const content = replyPrefix ? `${replyPrefix}\n${cleanBody}` : cleanBody;
 
     const coach = await this.ensureCoachUser();
 
@@ -676,10 +768,11 @@ class AiCoachService {
       data: { updatedAt: new Date() },
     });
 
+    const excludedIds = excludeUserId ? [coach.id, excludeUserId] : [coach.id];
     const members = await prisma.groupMember.findMany({
       where: {
         groupId,
-        userId: { not: coach.id },
+        userId: { notIn: excludedIds },
         user: { isAi: false },
       },
       include: {
@@ -689,11 +782,12 @@ class AiCoachService {
 
     const tokens = members.flatMap((m) => m.user.devices.map((d) => d.deviceToken));
     if (tokens.length > 0) {
+      const cleanPushBody = stripReplyPrefix(content).slice(0, 140);
       await fcmService
         .sendPushNotification(
           tokens,
           `${FINISHX_COACH_NAME} · ${groupName}`,
-          content.slice(0, 140),
+          cleanPushBody,
           {
             groupId,
             type: 'group_coach_message',

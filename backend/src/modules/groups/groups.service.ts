@@ -1256,11 +1256,14 @@ export class GroupsService {
     });
 
     const senderName = created.user.firstName || created.user.name;
+    const cleanPushContent = created.content
+      .replace(/^\[\[reply:([^|\]]+)\|([^\]]*)\]\]\n?/, '')
+      .trim();
     this.notifyGroupMembers(
       groupId,
       userId,
       group.name,
-      `${senderName}: ${created.content.slice(0, 120)}`,
+      `${senderName}: ${cleanPushContent.slice(0, 120)}`,
       { groupId, type: 'group_message' }
     ).catch(() => {});
 
@@ -1309,14 +1312,19 @@ export class GroupsService {
       data: { updatedAt: new Date() },
     });
 
-    // Notify teammates when a member completes a session or shares progress!
+    // Notify ONLY OTHER teammates (never the actor themselves) when someone shares progress or completes a session!
     this.notifyGroupMembers(
       groupId,
       userId,
       group.name,
-      input.message,
+      input.detailText ? `${input.message} — "${input.detailText}"` : input.message,
       { groupId, type: 'group_activity' }
     ).catch(() => {});
+
+    // FinishX Coach is automatically the first to tag (quote) and congratulate the member
+    aiCoachService
+      .onGroupActivityCreated(groupId, userId, input)
+      .catch(() => {});
 
     return this.serializeFeedActivity(created, userId);
   }
